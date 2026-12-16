@@ -252,11 +252,45 @@ function card(r,acts,top){
     ${r.note?`<div class="note">${esc(r.note)}</div>`:''}
     ${r.paid?`<div class="fig okc">اتسددت ${esc(r.paid)}${r.pref?' · '+esc(r.pref):''}</div>`:''}
     ${r.xfer?`<div class="xf">تم التحويل ${esc(r.xfer)}</div>`:''}
-    ${Number(r.att)?'<div class="fig">ليها صورة في البرنامج الحالي</div>':''}
-    <div class="cbot"><div class="net"><small>الصافي</small>${money(r.net)}</div><div class="acts">${acts||''}</div></div>
+    <div class="cbot"><div class="net"><small>الصافي</small>${money(r.net)}</div><div class="acts">${photoBtns(r)}${acts||''}</div></div>
   </div>`;
 }
 const B=(a,id,txt,cls,dis)=>`<button class="btn sm ${cls||''}" data-a="${a}" data-id="${esc(id)}"${dis?' disabled':''}>${txt}</button>`;
+const photoBtns=r=>(Number(r.att)?B('pv',r.id,'صور الفاتورة ('+r.att+')'):'')+(PHOTO_UPLOAD&&(!Number(r.att)||isAdmin())?B('pa',r.id,'أضف صورة'):'');
+
+/* ---------- photos: Drive through the Apps Script bridge ---------- */
+const BRIDGE='https://script.google.com/macros/s/AKfycbwcPXwvUbdBqxUBU4ezp2kCyyPzsDBjZezIxjRIs0JztqZglbtSyeG7x1NLruoV7qcRKA/exec';
+const PHOTO_UPLOAD=false;
+async function bridge(act,o){
+  if(!BRIDGE)throw new Error('جسر الصور لسه مش شغال');
+  const {data:{session}}=await sb.auth.getSession();if(!session)throw new Error('سجل دخول الأول');
+  const r=await fetch(BRIDGE,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({},o,{act,token:session.access_token}))});
+  const j=await r.json();if(j.error)throw new Error(j.error);return j;
+}
+function shrink(file){return new Promise((res,rej)=>{const fr=new FileReader();fr.onerror=()=>rej(new Error('الصورة مش مقروءة'));
+  fr.onload=()=>{const im=new Image();im.onerror=()=>rej(new Error('الصورة مش مقروءة'));im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height));
+    const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',0.8))};im.src=fr.result};
+  fr.readAsDataURL(file)})}
+function pickFiles(){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.multiple=true;i.onchange=()=>res([...i.files]);i.click()})}
+const photoName=(office,invs,date)=>office+' - مسلسل '+invs.join('، ')+' - '+String(date).replace(/\//g,'-');
+async function addPhotos(r){
+  const fs=await pickFiles();if(!fs.length)return;if(fs.length>10)return toast('لحد 10 صور مرة واحدة','bad');
+  toast('بيرفع '+fs.length+' صورة...');let n=0;
+  try{for(const f of fs){const x=await bridge('put',{data:await shrink(f),name:photoName(r.office,[r.inv],r.date)});await call('api_photo_add',{p_lines:[r.id],p_file:x.id});n++}
+    toast('اترفع '+n+' صورة','ok')}catch(e){toast((n?'اترفع '+n+' بس. ':'')+e.message,'bad')}
+  refresh();
+}
+async function viewPhotos(r){
+  let l;try{l=await call('api_photos',{p_line:r.id})}catch(e){return toast(e.message,'bad')}
+  const d=$('dlg');
+  d.innerHTML=`<div class="dlg"><h3>صور ${esc(r.office)} · مسلسل ${esc(r.inv)}</h3><div id="pv">${l.length?l.map((p,i)=>`<div style="margin-bottom:12px"><div class="mut" style="font-size:13px">${esc(p.at)} · ${esc(p.by||'')}</div><div data-i="${i}" class="ld">بتحمّل...</div>${isAdmin()?`<button class="btn sm red" data-del="${esc(p.id)}">حذف الصورة دي</button>`:''}</div>`).join(''):'<div class="empty">مفيش صور</div>'}</div><button class="btn" id="pvc">قفل</button></div>`;
+  d.onclose=null;d.showModal();$('pvc').onclick=()=>d.close();
+  $('pv').onclick=async e=>{const id=e.target.dataset.del;if(!id)return;d.close();if(!await sure('تشيل الصورة دي من الفاتورة؟ الملف بيفضل على Drive.','شيلها',true))return;
+    try{await act('api_photo_del',{p_line:r.id,p_file:id},'الصورة اتشالت');refresh()}catch(err){}};
+  l.forEach(async(p,i)=>{const box=d.querySelector(`[data-i="${i}"]`);
+    try{const x=await bridge('get',{id:p.id});box.outerHTML=x.img?`<img src="${x.img}" alt="صورة الفاتورة" style="width:100%;border-radius:10px;border:1px solid var(--line)">`:'<div class="badc">الصورة مش موجودة على Drive</div>'}
+    catch(e){box.outerHTML='<div class="badc">'+esc(e.message)+'</div>'}});
+}
 function groups(rows,fn){const by={};rows.forEach(r=>(by[r.office]=by[r.office]||[]).push(r));
   return Object.entries(by).map(([o,l])=>`<div class="grp"><span>${esc(o)} (${l.length})</span><span>${money(l.reduce((s,r)=>s+Number(r.net),0))}</span></div>`+l.map(fn).join('')).join('')||'<div class="empty">مفيش فواتير هنا</div>'}
 const officeOpts=(rows,sel)=>`<option value="">كل المكاتب</option>`+[...new Set(rows.map(r=>r.office))].sort().map(o=>`<option${o===sel?' selected':''}>${esc(o)}</option>`).join('');
@@ -283,6 +317,8 @@ $('view').addEventListener('click',async e=>{
     else if(a==='unpay'){const o=await ask('إلغاء سداد '+r.inv+' (ترجع مستحقة)',[{k:'reason',label:'السبب (لازم)'}],'الغي السداد',{danger:true});if(!o)return;await act('api_adm_unpay',{p_id:id,p_reason:o.reason},'السداد اتلغى')}
     else if(a==='xfer'){if(!await sure('الفلوس اتحولت للفاتورة '+r.inv+' ('+money(r.net)+')؟ مينفعش يترجع فيها.','تم التحويل'))return;await act('api_mark_transferred',{p_ids:[id]},'اتعلم تم التحويل')}
     else if(a==='pay1')return payDlg([r]);
+    else if(a==='pv')return viewPhotos(r);
+    else if(a==='pa')return addPhotos(r);
     else return;
     refresh();
   }catch(err){}
@@ -353,7 +389,7 @@ async function home(){
 const DKEY=()=>'ds_draft_'+(S.me?S.me.user:'');
 function draftGet(){try{return JSON.parse(sessionStorage.getItem(DKEY()))||{}}catch(e){return {}}}
 async function vAdd(){
-  const offs=S.meta.offices,dr=draftGet();S.pend=dr.pend||[];
+  const offs=S.meta.offices,dr=draftGet();S.pend=dr.pend||[];S.imgIds=dr.imgs||[];
   $('view').innerHTML=`<h2>فاتورة جديدة</h2>
   <div class="panel"><div class="fgrid">
     <label>المكتب<select id="a_office"><option value="">اختار المكتب</option>${offs.map(o=>`<option>${esc(o.name)}</option>`).join('')}</select></label>
@@ -375,6 +411,8 @@ async function vAdd(){
     <div class="nit full mut" style="font-size:14px">اكتب الخصم يطلع سعر الشراء، أو اكتب سعر الشراء يطلع الخصم. الكمية دايماً 1.</div>
     <label class="it">خصم إضافي<span style="display:flex;gap:6px"><input id="a_extra" type="number" step="any" inputmode="decimal" style="flex:1 1 60px"><select id="a_extraT" style="width:auto;flex:0 0 auto;min-width:135px"><option value="c">بالنسبة %</option><option value="p">بالجنيه</option></select></span></label>
     <label class="full">ملاحظات<input id="a_note"></label>
+    <div class="full"${PHOTO_UPLOAD?"":" hidden"}><b>صور الفاتورة</b> <small class="mut">(مطلوبة، لحد 10، بتترفع على Drive أول ما تختارها)</small>
+      <div class="bar" style="margin:6px 0 0"><button class="btn" id="a_ph" type="button">صوّر أو اختار صور</button><span id="a_phs" class="mut"></span><button class="btn sm red" id="a_phx" type="button" hidden>شيل الصور</button></div></div>
     <div class="full" id="a_warn"></div>
     <div class="full sum" id="a_cur"></div>
     <div class="full it"><button class="btn" id="a_addLine">+ صنف تاني على نفس الفاتورة</button></div>
@@ -382,7 +420,7 @@ async function vAdd(){
   <div id="a_pend"></div>
   <div class="sum" id="a_tot" style="margin-bottom:10px"></div>
   <div class="bar"><button class="btn pri" id="a_save" style="min-width:180px">حفظ الفاتورة</button><button class="btn" id="a_clear">مسح الكل</button></div>
-  <p class="mut" style="font-size:14px">صورة الفاتورة: لسه بتترفع من البرنامج الحالي بس. الحفظ هنا من غير صورة.</p>`;
+`;
   const F=k=>$('a_'+k);
   const H=dr.head||{},C=dr.cur||{};
   F('office').value=H.office||'';F('type').value=H.type||S.meta.types[0];F('date').value=H.date||todayISO();F('method').value=H.method||CASH;
@@ -398,7 +436,7 @@ async function vAdd(){
   const netOf=()=>{const p=+F('price').value||0,q=Q(),d=exactDisc();return Math.round(Math.round(p*q*(1-d/100))-extraAmt())};
   const curFilled=()=>!!(F('inv').value.trim()&&+F('price').value&&Q());
   const save=()=>sessionStorage.setItem(DKEY(),JSON.stringify({head:{office:F('office').value,type:F('type').value,date:F('date').value,method:F('method').value},
-    cur:{...Object.fromEntries(['inv','code','item','price','qty','bonus','disc','buy','extra','note','extraT'].map(k=>[k,F(k).value])),lastEd},pend:S.pend}));
+    cur:{...Object.fromEntries(['inv','code','item','price','qty','bonus','disc','buy','extra','note','extraT'].map(k=>[k,F(k).value])),lastEd},pend:S.pend,imgs:S.imgIds}));
   const sync=()=>{
     const it=isItem();document.querySelectorAll('#view .it').forEach(x=>x.hidden=!it);document.querySelectorAll('#view .nit').forEach(x=>x.hidden=it);F('priceL').textContent='سعر البيع';
     const lock=S.pend.length>0,ofT=(offs.find(x=>x.name===F('office').value)||{}).type;F('office').disabled=lock;F('type').disabled=lock||!!ofT;
@@ -455,18 +493,35 @@ async function vAdd(){
   const clearCur=()=>{['inv','code','item','price','qty','bonus','disc','buy','extra','note'].forEach(k=>F(k).value='');lastEd='disc';F('ep').innerHTML='';F('warn').innerHTML=''};
   F('addLine').onclick=async()=>{try{const o=lineObj();if(!await validate(o))return;S.pend.push(o);clearCur();sync();F('inv').focus();toast('الصنف اتضاف للجدول')}catch(e){toast(e.message,'bad')}};
   F('clear').onclick=async()=>{if(!await sure('تمسح كل اللي مكتوب؟','امسح',true))return;S.pend=[];clearCur();sync()};
+  const phDraw=()=>{F('phs').textContent=S.imgIds.length?S.imgIds.length+' صورة اترفعت ومحفوظة':'';F('phx').hidden=!S.imgIds.length};
+  F('ph').onclick=async()=>{
+    const fs=await pickFiles();if(!fs.length)return;if(S.imgIds.length+fs.length>10)return toast('لحد 10 صور للفاتورة','bad');
+    const b=F('ph');b.disabled=F('save').disabled=true;F('phs').textContent='بيرفع...';
+    try{for(const f of fs){const x=await bridge('put',{data:await shrink(f),name:'جديدة - '+S.me.user+' - '+Date.now()});S.imgIds.push(x.id);sync()}}
+    catch(e){toast(e.message,'bad')}finally{b.disabled=F('save').disabled=false;phDraw()}
+  };
+  F('phx').onclick=()=>{S.imgIds=[];sync();phDraw()};
+  const linkPhotos=async(saved)=>{
+    if(!saved.length||!S.imgIds.length)return;
+    const name=photoName(saved[0].office,saved.map(s=>s.inv),saved[0].date.split('-').reverse().join('-'));
+    let bad=0;for(const id of S.imgIds){try{await bridge('rename',{id,name});await call('api_photo_add',{p_lines:saved.map(s=>s.id),p_file:id})}catch(e){bad++}}
+    if(bad)toast(bad+' صورة ما اتربطتش. ضيفها من الكارت بـ"أضف صورة"','bad');
+  };
   F('save').onclick=async()=>{
-    const btn=F('save');
+    const btn=F('save');const saved=[];
     try{
       const list=[...S.pend];let cur=null;
       if(curFilled()||!list.length){cur=lineObj();if(!await validate(cur))return;list.push(cur)}
+      if(PHOTO_UPLOAD&&!S.imgIds.length)throw new Error('صورة الفاتورة مطلوبة');
       btn.disabled=true;const done=[];
-      for(const o of list){const x=await call('api_add',{o});done.push(x.id+(x.warns&&x.warns.length?' (فيه تنبيه)':''));
+      for(const o of list){const x=await call('api_add',{o});saved.push({id:x.id,inv:o.inv,office:o.office,date:o.date});done.push(x.id+(x.warns&&x.warns.length?' (فيه تنبيه)':''));
         if(o===cur)clearCur();else S.pend.splice(S.pend.indexOf(o),1);sync()}
-      sessionStorage.removeItem(DKEY());S.pend=[];sync();
+      await linkPhotos(saved);
+      sessionStorage.removeItem(DKEY());S.pend=[];S.imgIds=[];sync();phDraw();
       toast('اتحفظ '+done.length+' سطر: '+done.join('، '),'ok');
-    }catch(e){toast(e.message,'bad');sync()}finally{btn.disabled=false}
+    }catch(e){toast(e.message,'bad');if(saved.length){await linkPhotos(saved);S.imgIds=[]}sync();phDraw()}finally{btn.disabled=false}
   };
+  phDraw();
   sync();if(F('code').value)checkItem();
 }
 
