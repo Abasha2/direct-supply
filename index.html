@@ -524,7 +524,10 @@ async function vAdd(){
   const linkPhotos=async(saved)=>{
     if(!saved.length||!S.imgIds.length)return;
     const name=photoName(saved[0].office,saved.map(s=>s.inv),saved[0].date.split('-').reverse().join('-'));
-    let bad=0;for(const id of S.imgIds){try{await bridge('rename',{id,name}).catch(()=>{});await call('api_photo_add',{p_lines:saved.map(s=>s.id),p_file:id})}catch(e){bad++}}
+    let bad=0;for(const id of S.imgIds){
+      await call('api_pool_take',{p_file:id}).catch(()=>{});
+      await bridge('rename',{id,name}).catch(()=>{});
+      try{await call('api_photo_add',{p_lines:saved.map(s=>s.id),p_file:id})}catch(e){bad++;call('api_pool_add',{p_file:id}).catch(()=>{})}}
     if(bad)toast(bad+' صورة ما اتربطتش. ضيفها من الكارت بـ"أضف صورة"','bad');
   };
   F('save').onclick=async()=>{
