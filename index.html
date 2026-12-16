@@ -80,6 +80,12 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pri);outline-off
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
 .fgrid label,.dlg label{display:grid;gap:3px;font-size:14px;color:var(--mut)}
 .fgrid .full{grid-column:1/-1}
+.pool{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:8px}
+.pimg{display:grid;gap:4px;padding:4px;border:2px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font:inherit;text-align:center}
+.pimg img{width:100%;height:110px;object-fit:cover;border-radius:6px}
+.pimg .ld{height:110px;display:grid;place-items:center;font-size:12px;color:var(--mut)}
+.pimg.on{border-color:var(--pri,#0d5c63);box-shadow:0 0 0 2px var(--pri,#0d5c63)}
+.pimg.on small::before{content:"مختارة · ";font-weight:700}
 .sum{background:var(--pri2);color:var(--pri);border-radius:10px;padding:8px 12px;font-weight:700;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
 .sugl{position:absolute;z-index:40;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);max-height:280px;overflow:auto;width:100%;top:100%;margin-top:2px}
 .sugl div{padding:8px 10px;cursor:pointer;border-bottom:1px solid #f0f2f3;font-size:15px;color:var(--ink)}.sugl div:hover,.sugl div.on{background:var(--pri2)}
@@ -412,7 +418,9 @@ async function vAdd(){
     <label class="it">خصم إضافي<span style="display:flex;gap:6px"><input id="a_extra" type="number" step="any" inputmode="decimal" style="flex:1 1 60px"><select id="a_extraT" style="width:auto;flex:0 0 auto;min-width:135px"><option value="c">بالنسبة %</option><option value="p">بالجنيه</option></select></span></label>
     <label class="full">ملاحظات<input id="a_note"></label>
     <div class="full"${PHOTO_UPLOAD?"":" hidden"}><b>صور الفاتورة</b> <small class="mut">(مطلوبة، لحد 10، بتترفع على Drive أول ما تختارها)</small>
-      <div class="bar" style="margin:6px 0 0"><button class="btn pri" id="a_ph" type="button" style="min-width:200px">صوّر أو اختار صور</button><span id="a_phs" class="mut"></span><button class="btn sm red" id="a_phx" type="button" hidden>شيل الصور</button></div></div>
+      <div class="bar" style="margin:6px 0 0"><button class="btn pri" id="a_ph" type="button" style="min-width:200px">صوّر أو اختار صور</button><span id="a_phs" class="mut"></span><button class="btn" id="a_pool" type="button">اختار من صورك اللي رفعتها</button><button class="btn sm red" id="a_phx" type="button" hidden>شيل الصور</button></div>
+      <div class="mut" style="font-size:13px;margin-top:4px">صوّر الفاتورة من التليفون هنا، وبعدين من الكمبيوتر اختارها من "صورك اللي رفعتها" (بتفضل ظاهرة ساعتين).</div>
+      <div id="a_poolL" class="pool"></div></div>
     <div class="full" id="a_warn"></div>
     <div class="full sum" id="a_cur"></div>
     <div class="full it"><button class="btn" id="a_addLine">+ صنف تاني على نفس الفاتورة</button></div>
@@ -497,14 +505,26 @@ async function vAdd(){
   F('ph').onclick=async()=>{
     const fs=await pickFiles();if(!fs.length)return;if(S.imgIds.length+fs.length>10)return toast('لحد 10 صور للفاتورة','bad');
     const b=F('ph');b.disabled=F('save').disabled=true;F('phs').textContent='بيرفع...';
-    try{for(const f of fs){const x=await bridge('put',{data:await shrink(f),name:'جديدة - '+S.me.user+' - '+Date.now()});S.imgIds.push(x.id);sync()}}
-    catch(e){toast(e.message,'bad')}finally{b.disabled=F('save').disabled=false;phDraw()}
+    try{for(const f of fs){const x=await bridge('put',{data:await shrink(f),name:'جديدة - '+S.me.user+' - '+Date.now()});S.imgIds.push(x.id);sync();call('api_pool_add',{p_file:x.id}).catch(()=>{})}}
+    catch(e){toast(e.message,'bad')}finally{b.disabled=F('save').disabled=false;phDraw();if(!F('poolL').hidden&&F('poolL').innerHTML)poolShow()}
   };
-  F('phx').onclick=()=>{S.imgIds=[];sync();phDraw()};
+  F('phx').onclick=()=>{S.imgIds=[];sync();phDraw();if(F('poolL').innerHTML)poolShow()};
+  const poolShow=async()=>{
+    const box=F('poolL');box.innerHTML='<div class="mut">بيحمّل صورك...</div>';
+    let l;try{l=await call('api_pool_list')}catch(e){box.innerHTML='';return toast(e.message,'bad')}
+    if(!l.length){box.innerHTML='<div class="mut">مفيش صور مرفوعة باسمك في آخر ساعتين</div>';return}
+    box.innerHTML=l.map(p=>`<button type="button" class="pimg${S.imgIds.includes(p.id)?' on':''}" data-id="${esc(p.id)}"><span class="ld">بتحمّل...</span><small>${esc(p.at)}${isAdmin()?' · '+esc(p.by):''}</small></button>`).join('');
+    l.forEach(async p=>{const el=box.querySelector(`[data-id="${p.id}"] .ld`);if(!el)return;
+      try{const x=await bridge('get',{id:p.id});el.outerHTML=x.img?`<img src="${x.img}" alt="">`:'<span class="badc">مش موجودة</span>'}catch(e){el.textContent=e.message}});
+  };
+  F('pool').onclick=poolShow;
+  F('poolL').onclick=e=>{const b=e.target.closest('.pimg');if(!b)return;const id=b.dataset.id,i=S.imgIds.indexOf(id);
+    if(i>=0)S.imgIds.splice(i,1);else{if(S.imgIds.length>=10)return toast('لحد 10 صور للفاتورة','bad');S.imgIds.push(id)}
+    b.classList.toggle('on',i<0);sync();phDraw()};
   const linkPhotos=async(saved)=>{
     if(!saved.length||!S.imgIds.length)return;
     const name=photoName(saved[0].office,saved.map(s=>s.inv),saved[0].date.split('-').reverse().join('-'));
-    let bad=0;for(const id of S.imgIds){try{await bridge('rename',{id,name});await call('api_photo_add',{p_lines:saved.map(s=>s.id),p_file:id})}catch(e){bad++}}
+    let bad=0;for(const id of S.imgIds){try{await bridge('rename',{id,name}).catch(()=>{});await call('api_photo_add',{p_lines:saved.map(s=>s.id),p_file:id})}catch(e){bad++}}
     if(bad)toast(bad+' صورة ما اتربطتش. ضيفها من الكارت بـ"أضف صورة"','bad');
   };
   F('save').onclick=async()=>{
