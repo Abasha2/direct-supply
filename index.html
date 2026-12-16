@@ -60,6 +60,10 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pri);outline-off
 .chip.due{background:var(--warnb);color:var(--warn)}.chip.paid{background:var(--okb);color:var(--ok)}.chip.ret{background:#f1ecf8;color:#6a4b94}.chip.bank{background:var(--blueb);color:var(--blue)}
 .item{font-size:18px;font-weight:700;margin:4px 0 2px}
 .fig{font-size:14px;color:var(--mut)}
+.cof{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-top:6px;font-size:16px}.cof b{color:var(--pri)}.cof span{color:var(--ink);font-weight:600}
+.kvs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.kv{background:#f3f6f7;border-radius:10px;padding:3px 10px;display:flex;flex-direction:column;line-height:1.3;min-width:70px}
+.kv small{font-size:12px;color:var(--mut)}.kv b{font-size:16px}
 .note{font-size:14px;color:var(--mut);background:#f6f7f8;border-radius:8px;padding:3px 8px;margin-top:4px}
 .xf{color:var(--ok);font-weight:700;font-size:14px}
 .cbot{display:flex;gap:10px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-top:8px}
@@ -233,13 +237,15 @@ const stCls={[OPEN]:'s-open',[DUE]:'s-due',[PAID]:'s-paid',[RET]:'s-ret'};
 const stChip={[OPEN]:'',[DUE]:'due',[PAID]:'paid',[RET]:'ret'};
 function card(r,acts,top){
   const item=r.type==='تصريف';
-  const fig=item?`سعر البيع ${num(r.price)} × الكمية ${num(r.qty)}${Number(r.bonus)?` + بونص ${num(r.bonus)}`:''}`:`سعر البيع ${num(r.price)}${Number(r.qty)!==1?' × '+num(r.qty):''}`;
+  const kv=(k,v,c)=>`<span class="kv${c?' '+c:''}"><small>${k}</small><b>${v}</b></span>`;
   const tot=r.price*((+r.qty)+(+r.bonus||0));
-  const eff=isAdmin()&&item&&Number(r.bonus)>0&&tot>0?` · الخصم الفعلي بعد البونص ${num(100*(1-r.net/tot))}%`:'';
+  const figs=kv('سعر البيع',num(r.price))+(item||Number(r.qty)!==1?kv('الكمية',num(r.qty)):'')+(Number(r.bonus)?kv('بونص',num(r.bonus)):'')+kv('الخصم',num(r.disc)+'%')+
+    (Number(r.extra)?kv('منه خصم إضافي',money(r.extra)):'')+(isAdmin()&&item&&Number(r.bonus)>0&&tot>0?kv('الخصم الفعلي بعد البونص',num(100*(1-r.net/tot))+'%'):'');
   return `<div class="card ${stCls[r.status]||''}">
-    <div class="ctop">${top||''}<span class="badge">مسلسل Eplus ${esc(r.inv)}</span>${r.status?`<span class="chip ${stChip[r.status]||''}">${esc(r.status)}</span>`:''}${r.method?`<span class="chip ${r.method===BANK?'bank':''}">${esc(r.method)}</span>`:''}<span>${esc(r.office)} · ${esc(r.date)} · ${esc(r.id)}</span></div>
-    <div class="item">${esc(r.item)}${r.code?` <small class="mut">كود ${esc(r.code)}</small>`:''}</div>
-    <div class="fig">${fig} · الخصم ${num(r.disc)}%${Number(r.extra)?` · منه خصم إضافي ${money(r.extra)}`:''}${eff}</div>
+    <div class="ctop">${top||''}<span class="badge">مسلسل Eplus ${esc(r.inv)}</span>${r.status?`<span class="chip ${stChip[r.status]||''}">${esc(r.status)}</span>`:''}${r.method?`<span class="chip ${r.method===BANK?'bank':''}">${esc(r.method)}</span>`:''}</div>
+    <div class="cof"><b>${esc(r.office)}</b><span>${esc(r.date)}</span></div>
+    <div class="item">${esc(r.item||r.type)}${r.code?` <small class="mut">كود ${esc(r.code)}</small>`:''}</div>
+    <div class="kvs">${figs}</div>
     ${Number(r.rq)||Number(r.rv)?`<div class="fig badc">اترجع منها ${num(r.rq)} بقيمة ${money(r.rv)}</div>`:''}
     ${r.note?`<div class="note">${esc(r.note)}</div>`:''}
     ${r.paid?`<div class="fig okc">اتسددت ${esc(r.paid)}${r.pref?' · '+esc(r.pref):''}</div>`:''}
@@ -552,7 +558,7 @@ function sugDraw(){
   <div class="bar"><select id="so"><option value="">كل المكاتب (${S.rows.length} · ${money(S.rows.reduce((a,r)=>a+Number(r.net),0))})</option>${Object.entries(by).sort((a,b)=>b[1].s-a[1].s).map(([o,x])=>`<option value="${esc(o)}"${o===st.office?' selected':''}>${esc(o)} (${x.n} · ${money(x.s)})</option>`).join('')}</select>
   <select id="ss"><option value="office">حسب المكتب</option><option value="old">الأقدم الأول</option><option value="new">الأحدث الأول</option><option value="amt">الأكبر قيمة</option></select></div><div id="sl"></div>`;
   $('ss').value=st.sort;
-  const c=r=>`<div class="card"><div class="ctop"><span class="badge">مسلسل Eplus ${esc(r.inv)}</span><span>${esc(r.office)} · ${esc(r.date)} · ${esc(r.id)}</span></div>
+  const c=r=>`<div class="card"><div class="ctop"><span class="badge">مسلسل Eplus ${esc(r.inv)}</span></div><div class="cof"><b>${esc(r.office)}</b><span>${esc(r.date)}</span></div>
     <div class="item">${esc(r.item)} <small class="mut">كود ${esc(r.code)}</small></div><div class="fig">الكمية ${num(r.qty)}${+r.bonus?' + بونص '+num(r.bonus):''} · رصيد Eplus ${num(r.stock)} في ${esc(r.at)}</div>
     <div class="cbot"><div class="net"><small>الصافي</small>${money(r.net)}</div><div class="acts">${B('due',r.id,'اتباعت: خليها مستحقة','pri')}</div></div></div>`;
   const draw=()=>{const o=$('so').value,s=$('ss').value;S.sugSt={office:o,sort:s};let l=S.rows.filter(r=>!o||r.office===o);
