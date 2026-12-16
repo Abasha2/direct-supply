@@ -233,7 +233,7 @@ const stCls={[OPEN]:'s-open',[DUE]:'s-due',[PAID]:'s-paid',[RET]:'s-ret'};
 const stChip={[OPEN]:'',[DUE]:'due',[PAID]:'paid',[RET]:'ret'};
 function card(r,acts,top){
   const item=r.type==='تصريف';
-  const fig=item?`سعر البيع ${num(r.price)} × الكمية ${num(r.qty)}${Number(r.bonus)?` + بونص ${num(r.bonus)}`:''}`:`قيمة الفاتورة ${num(r.price)}${Number(r.qty)!==1?' × '+num(r.qty):''}`;
+  const fig=item?`سعر البيع ${num(r.price)} × الكمية ${num(r.qty)}${Number(r.bonus)?` + بونص ${num(r.bonus)}`:''}`:`سعر البيع ${num(r.price)}${Number(r.qty)!==1?' × '+num(r.qty):''}`;
   const tot=r.price*((+r.qty)+(+r.bonus||0));
   const eff=isAdmin()&&item&&Number(r.bonus)>0&&tot>0?` · الخصم الفعلي بعد البونص ${num(100*(1-r.net/tot))}%`:'';
   return `<div class="card ${stCls[r.status]||''}">
@@ -294,11 +294,11 @@ async function editDlg(r){
   const d=r.date.split('/'),it=r.type==='تصريف';
   const o=await ask('تعديل '+r.id+' · '+r.office,[{k:'inv',label:'مسلسل Eplus',value:r.inv},{k:'date',label:'التاريخ',type:'date',value:d[2]+'-'+d[1]+'-'+d[0]},
     ...(it?[{k:'code',label:'كود الصنف',value:r.code||''},{k:'item',label:'الصنف',value:r.item,list:'itemsDL'}]:[]),
-    {k:'price',label:it?'سعر البيع':'قيمة الفاتورة',type:'number',value:r.price},{k:'qty',label:'الكمية',type:'number',value:r.qty},
-    ...(it?[{k:'bonus',label:'بونص',type:'number',value:r.bonus}]:[]),
+    {k:'price',label:'سعر البيع',type:'number',value:r.price},
+    ...(it?[{k:'qty',label:'الكمية',type:'number',value:r.qty},{k:'bonus',label:'بونص',type:'number',value:r.bonus}]:[]),
     {k:'disc',label:'الخصم %',type:'number',value:Number(r.extra)?'':r.disc,ph:Number(r.extra)?'اكتب الخصم الأساسي':''},{k:'extra',label:'خصم إضافي (ج)',type:'number',value:Number(r.extra)||''},
     {k:'method',label:'طريقة السداد',type:'select',opts:[CASH,BANK],value:r.method},{k:'reason',label:'سبب التعديل (لازم)'}],'احفظ التعديل',{html:it?itemsDatalist():''});
-  if(!o)return;const reason=o.reason;delete o.reason;if(!it){o.item='';o.code=''}
+  if(!o)return;const reason=o.reason;delete o.reason;if(!it){o.item='';o.code='';o.qty='1';o.bonus='0'}
   if(it&&S.codeMap[o.code]&&o.item!==S.codeMap[o.code]&&await sure('الكود '+o.code+' اسمه في Eplus: '+S.codeMap[o.code]+'. تستخدم اسم Eplus؟','أيوه، اسم Eplus'))o.item=S.codeMap[o.code];
   try{await act('api_adm_edit',{p_id:r.id,o,p_reason:reason},'اتحفظ التعديل');refresh()}catch(e){}
 }
@@ -345,10 +345,12 @@ async function vAdd(){
     <label class="it full rel">الصنف<input id="a_item" autocomplete="off" placeholder="اكتب جزء من الاسم أو الكود"><div class="sugl" id="a_sug" hidden></div></label>
     <div class="it full" id="a_ep"></div>
     <label><span id="a_priceL">سعر البيع</span><input id="a_price" type="number" step="any" inputmode="decimal"></label>
-    <label>الكمية<input id="a_qty" type="number" step="any" inputmode="decimal"></label>
+    <label class="it">الكمية<input id="a_qty" type="number" step="any" inputmode="decimal"></label>
     <label class="it">بونص<input id="a_bonus" type="number" step="1" inputmode="numeric"></label>
     <label>الخصم %<input id="a_disc" type="number" step="any" inputmode="decimal"></label>
-    <label>خصم إضافي<span style="display:flex;gap:6px"><input id="a_extra" type="number" step="any" inputmode="decimal"><select id="a_extraT" style="width:auto"><option value="c">بالنسبة %</option><option value="p">بالجنيه</option></select></span></label>
+    <label class="nit">سعر الشراء<input id="a_buy" type="number" step="any" inputmode="decimal"></label>
+    <div class="nit full mut" style="font-size:14px">اكتب الخصم يطلع سعر الشراء، أو اكتب سعر الشراء يطلع الخصم. الكمية دايماً 1.</div>
+    <label class="it">خصم إضافي<span style="display:flex;gap:6px"><input id="a_extra" type="number" step="any" inputmode="decimal"><select id="a_extraT" style="width:auto"><option value="c">بالنسبة %</option><option value="p">بالجنيه</option></select></span></label>
     <label class="full">ملاحظات<input id="a_note"></label>
     <div class="full" id="a_warn"></div>
     <div class="full sum" id="a_cur"></div>
@@ -361,19 +363,25 @@ async function vAdd(){
   const F=k=>$('a_'+k);
   const H=dr.head||{},C=dr.cur||{};
   F('office').value=H.office||'';F('type').value=H.type||S.meta.types[0];F('date').value=H.date||todayISO();F('method').value=H.method||CASH;
-  ['inv','code','item','price','qty','bonus','disc','extra','note'].forEach(k=>F(k).value=C[k]||'');F('extraT').value=C.extraT||'c';
+  ['inv','code','item','price','qty','bonus','disc','buy','extra','note'].forEach(k=>F(k).value=C[k]||'');F('extraT').value=C.extraT||'c';
   const isItem=()=>F('type').value==='تصريف';
-  const extraAmt=()=>{const p=+F('price').value||0,q=+F('qty').value||0,d=+F('disc').value||0,x=+F('extra').value||0;const nb=Math.round(p*q*(1-d/100));return F('extraT').value==='c'?Math.round(nb*x/100):x};
-  const netOf=()=>{const p=+F('price').value||0,q=+F('qty').value||0,d=+F('disc').value||0;return Math.round(Math.round(p*q*(1-d/100))-extraAmt())};
-  const curFilled=()=>!!(F('inv').value.trim()&&+F('price').value&&+F('qty').value);
+  let lastEd=C.lastEd||'disc';
+  const Q=()=>isItem()?(+F('qty').value||0):1;
+  const exactDisc=()=>{const p=+F('price').value||0,b=+F('buy').value||0;return !isItem()&&lastEd==='buy'&&p>0&&b>0?100*(1-b/p):(+F('disc').value||0)};
+  const linkBuy=()=>{if(isItem())return;const p=+F('price').value||0;
+    if(lastEd==='buy'){const b=+F('buy').value||0;F('disc').value=p>0&&b>0?String(Math.round(10000*(1-b/p))/100):''}
+    else{const d=F('disc').value;F('buy').value=p>0&&d!==''?String(Math.round(p*(1-(+d)/100))):''}};
+  const extraAmt=()=>{if(!isItem())return 0;const p=+F('price').value||0,q=Q(),d=+F('disc').value||0,x=+F('extra').value||0;const nb=Math.round(p*q*(1-d/100));return F('extraT').value==='c'?Math.round(nb*x/100):x};
+  const netOf=()=>{const p=+F('price').value||0,q=Q(),d=exactDisc();return Math.round(Math.round(p*q*(1-d/100))-extraAmt())};
+  const curFilled=()=>!!(F('inv').value.trim()&&+F('price').value&&Q());
   const save=()=>sessionStorage.setItem(DKEY(),JSON.stringify({head:{office:F('office').value,type:F('type').value,date:F('date').value,method:F('method').value},
-    cur:Object.fromEntries(['inv','code','item','price','qty','bonus','disc','extra','note','extraT'].map(k=>[k,F(k).value])),pend:S.pend}));
+    cur:{...Object.fromEntries(['inv','code','item','price','qty','bonus','disc','buy','extra','note','extraT'].map(k=>[k,F(k).value])),lastEd},pend:S.pend}));
   const sync=()=>{
-    const it=isItem();document.querySelectorAll('#view .it').forEach(x=>x.hidden=!it);F('priceL').textContent=it?'سعر البيع':'قيمة الفاتورة';
+    const it=isItem();document.querySelectorAll('#view .it').forEach(x=>x.hidden=!it);document.querySelectorAll('#view .nit').forEach(x=>x.hidden=it);F('priceL').textContent='سعر البيع';
     const lock=S.pend.length>0;F('office').disabled=lock;F('type').disabled=lock;
     F('lock').textContent=lock?`المكتب مقفول على ${F('office').value} لحد ما تحفظ أصناف الجدول أو تشيلها`:'';
-    const p=+F('price').value||0,q=+F('qty').value||0;
-    F('cur').innerHTML=p&&q?`<span>${it?'الصنف ده':'الفاتورة'}: قبل الخصم ${money(p*q)}</span><span>الصافي ${money(netOf())}</span>`:'<span>اكتب السعر والكمية يظهر الصافي</span>';
+    const p=+F('price').value||0,q=Q();
+    F('cur').innerHTML=p&&q?`<span>${it?'الصنف ده: قبل الخصم':'سعر البيع'} ${money(p*q)}</span><span>${it?'الصافي':'سعر الشراء (الصافي)'} ${money(netOf())}</span>`:'<span>'+(it?'اكتب السعر والكمية يظهر الصافي':'اكتب سعر البيع والخصم أو سعر الشراء')+'</span>';
     const all=S.pend.reduce((s,x)=>s+x.net,0)+(curFilled()?netOf():0),n=S.pend.length+(curFilled()?1:0);
     F('tot').innerHTML=`<span>إجمالي كل الأصناف (${n})</span><span>${money(all)}</span>`;F('tot').hidden=!(it&&n>1);
     F('pend').innerHTML=S.pend.length?`<div class="tbl" style="margin-bottom:10px"><table><thead><tr><th>مسلسل Eplus</th><th>الصنف</th><th>الكمية</th><th>الصافي</th><th></th></tr></thead><tbody>${S.pend.map((x,i)=>`<tr><td>${esc(x.inv)}</td><td>${esc(x.item)} <small class="mut">${esc(x.code)}</small></td><td>${num(x.qty)}${+x.bonus?' + '+num(x.bonus):''}</td><td class="num">${money(x.net)}</td><td><button class="btn sm red" data-rm="${i}">شيل</button></td></tr>`).join('')}</tbody></table></div>`:'';
@@ -381,8 +389,11 @@ async function vAdd(){
   };
   F('pend').onclick=e=>{const i=e.target.dataset.rm;if(i!==undefined){S.pend.splice(+i,1);sync()}};
   F('office').onchange=()=>{const o=offs.find(x=>x.name===F('office').value);if(o)F('method').value=o.method;sync();checkItem()};
-  ['date','method','price','qty','bonus','disc','extra','extraT','note','inv'].forEach(k=>F(k).addEventListener('input',sync));
-  F('type').addEventListener('change',sync);
+  ['date','method','qty','bonus','extra','extraT','note','inv'].forEach(k=>F(k).addEventListener('input',sync));
+  F('disc').addEventListener('input',()=>{lastEd='disc';linkBuy();sync()});
+  F('buy').addEventListener('input',()=>{lastEd='buy';linkBuy();sync()});
+  F('price').addEventListener('input',()=>{linkBuy();sync()});
+  F('type').addEventListener('change',()=>{linkBuy();sync()});
   let sugI=-1;
   const showSug=()=>{const q=F('item').value.trim();if(q.length<2){F('sug').hidden=true;return}
     const l=S.items.filter(i=>hit(i.name+' '+i.code,q)).slice(0,20);sugI=-1;
@@ -404,19 +415,21 @@ async function vAdd(){
       F('warn').innerHTML=(w||[]).map(x=>`<div class="banner warn" style="margin:0 0 6px">${esc(x)}</div>`).join('')}catch(e){}
   },350)};
   const lineObj=()=>({office:F('office').value,type:F('type').value,date:F('date').value,method:F('method').value,inv:F('inv').value.trim(),
-    code:isItem()?F('code').value.trim():'',item:isItem()?F('item').value.trim():'',price:F('price').value,qty:F('qty').value,
-    bonus:isItem()?F('bonus').value:'',disc:F('disc').value,extra:String(extraAmt()||''),note:F('note').value.trim(),net:netOf()});
+    code:isItem()?F('code').value.trim():'',item:isItem()?F('item').value.trim():'',price:F('price').value,qty:String(Q()),
+    bonus:isItem()?F('bonus').value:'',disc:String(exactDisc()),extra:String(extraAmt()||''),note:F('note').value.trim(),net:netOf()});
   const validate=async o=>{
     if(!o.office)throw new Error('اختار اسم المكتب الأول');
     if(!o.inv)throw new Error('اكتب مسلسل Eplus');
     if(o.type==='تصريف'){if(!/^\d{1,8}$/.test(o.code))throw new Error('اكتب كود الصنف (أرقام بس)');if(!o.item)throw new Error('اكتب اسم الصنف')}
-    if(!(+o.price>0))throw new Error('اكتب السعر');if(!(+o.qty>0))throw new Error('اكتب الكمية');
+    if(!(+o.price>0))throw new Error('اكتب سعر البيع');if(!(+o.qty>0))throw new Error('اكتب الكمية');
+    if(o.type!=='تصريف'&&F('buy').value!==''&&+F('buy').value>=+o.price)throw new Error('سعر الشراء لازم يكون أقل من سعر البيع');
+    if(!(+o.disc>=0&&+o.disc<100))throw new Error('الخصم لازم يكون من 0 لأقل من 100');
     if(S.pend.some(x=>x.inv===o.inv))throw new Error('المسلسل '+o.inv+' موجود في الجدول قبل كده');
     if(o.type==='تصريف'){const w=await call('api_item_check',{p_code:o.code,p_name:o.item,p_office:o.office});
       if(w&&w.length&&!await ask('تنبيه على الصنف',[],'كمّل',{html:w.map(x=>`<div class="banner warn" style="margin:0">${esc(x)}</div>`).join('')+'<div>متأكد إن الصنف والكود صح؟</div>'}))return false}
     return true;
   };
-  const clearCur=()=>{['inv','code','item','price','qty','bonus','disc','extra','note'].forEach(k=>F(k).value='');F('ep').innerHTML='';F('warn').innerHTML=''};
+  const clearCur=()=>{['inv','code','item','price','qty','bonus','disc','buy','extra','note'].forEach(k=>F(k).value='');lastEd='disc';F('ep').innerHTML='';F('warn').innerHTML=''};
   F('addLine').onclick=async()=>{try{const o=lineObj();if(!await validate(o))return;S.pend.push(o);clearCur();sync();F('inv').focus();toast('الصنف اتضاف للجدول')}catch(e){toast(e.message,'bad')}};
   F('clear').onclick=async()=>{if(!await sure('تمسح كل اللي مكتوب؟','امسح',true))return;S.pend=[];clearCur();sync()};
   F('save').onclick=async()=>{
