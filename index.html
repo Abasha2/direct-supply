@@ -378,7 +378,7 @@ async function vAdd(){
     cur:{...Object.fromEntries(['inv','code','item','price','qty','bonus','disc','buy','extra','note','extraT'].map(k=>[k,F(k).value])),lastEd},pend:S.pend}));
   const sync=()=>{
     const it=isItem();document.querySelectorAll('#view .it').forEach(x=>x.hidden=!it);document.querySelectorAll('#view .nit').forEach(x=>x.hidden=it);F('priceL').textContent='سعر البيع';
-    const lock=S.pend.length>0;F('office').disabled=lock;F('type').disabled=lock;
+    const lock=S.pend.length>0,ofT=(offs.find(x=>x.name===F('office').value)||{}).type;F('office').disabled=lock;F('type').disabled=lock||!!ofT;
     F('lock').textContent=lock?`المكتب مقفول على ${F('office').value} لحد ما تحفظ أصناف الجدول أو تشيلها`:'';
     const p=+F('price').value||0,q=Q();
     F('cur').innerHTML=p&&q?`<span>${it?'الصنف ده: قبل الخصم':'سعر البيع'} ${money(p*q)}</span><span>${it?'الصافي':'سعر الشراء (الصافي)'} ${money(netOf())}</span>`:'<span>'+(it?'اكتب السعر والكمية يظهر الصافي':'اكتب سعر البيع والخصم أو سعر الشراء')+'</span>';
@@ -388,7 +388,7 @@ async function vAdd(){
     save();
   };
   F('pend').onclick=e=>{const i=e.target.dataset.rm;if(i!==undefined){S.pend.splice(+i,1);sync()}};
-  F('office').onchange=()=>{const o=offs.find(x=>x.name===F('office').value);if(o)F('method').value=o.method;sync();checkItem()};
+  F('office').onchange=()=>{const o=offs.find(x=>x.name===F('office').value);if(o){F('method').value=o.method;if(o.type)F('type').value=o.type}linkBuy();sync();checkItem()};
   ['date','method','qty','bonus','extra','extraT','note','inv'].forEach(k=>F(k).addEventListener('input',sync));
   F('disc').addEventListener('input',()=>{lastEd='disc';linkBuy();sync()});
   F('buy').addEventListener('input',()=>{lastEd='buy';linkBuy();sync()});
@@ -561,16 +561,21 @@ function drawSearch(){const on=$('qst').querySelector('.on'),s=on?on.dataset.v:'
   $('ql').innerHTML=l.map(r=>card(r,stActs(r))).join('')||'<div class="empty">مفيش نتايج</div>'}
 
 /* ---------- المكاتب ---------- */
+const ANYT='أي نوع',OTYPES=['تصريف','ادوية','مستلزمات',ANYT];
 async function vOffices(){
   const ov=await call('api_overview');
   $('view').innerHTML=`<h2>المكاتب</h2><div class="bar"><input class="grow" id="fq" placeholder="دوّر على مكتب أو كود"><button class="btn pri" id="fnew">+ مكتب جديد</button></div><div class="mut" style="margin-bottom:8px">تغيير طريقة السداد هنا بيأثر على الفواتير الجديدة بس.</div><div id="fl"></div>`;
   const draw=()=>{const q=$('fq').value;$('fl').innerHTML=ov.filter(o=>hit(o.office+' '+(o.code||''),q)).sort((a,b)=>a.office.localeCompare(b.office,'ar')).map(o=>`<div class="card"><div class="cbot" style="margin:0;align-items:center">
      <div><div class="item" style="margin:0">${esc(o.office)}</div><div class="fig">كود Eplus ${esc(o.code||'-')}${o.only?' · <b class="badc">تحويل فقط</b>':''} · الباقي ${money(o.left)} (${o.n} سطر)</div></div>
-     <label class="mut" style="display:flex;gap:6px;align-items:center">طريقة السداد<select data-om="${esc(o.office)}" style="width:auto">${[CASH,BANK].map(m=>`<option${m===o.method?' selected':''}>${m}</option>`).join('')}</select></label></div></div>`).join('')||'<div class="empty">مفيش</div>'};
+     <div style="display:flex;gap:10px;flex-wrap:wrap">
+     <label class="mut" style="display:flex;gap:6px;align-items:center">نوع الفواتير${isAdmin()?`<select data-ot="${esc(o.office)}" style="width:auto">${OTYPES.map(t=>`<option${t===(o.type||ANYT)?' selected':''}>${t}</option>`).join('')}</select>`:`<b style="color:var(--ink)">${esc(o.type||ANYT)}</b>`}</label>
+     <label class="mut" style="display:flex;gap:6px;align-items:center">طريقة السداد<select data-om="${esc(o.office)}" style="width:auto">${[CASH,BANK].map(m=>`<option${m===o.method?' selected':''}>${m}</option>`).join('')}</select></label></div></div></div>`).join('')||'<div class="empty">مفيش</div>'};
   $('fq').oninput=draw;draw();
-  $('fl').addEventListener('change',async e=>{const n=e.target.dataset.om;if(!n)return;const o=ov.find(x=>x.office===n);
+  $('fl').addEventListener('change',async e=>{const t=e.target.dataset.ot;
+    if(t){const o=ov.find(x=>x.office===t);try{await act('api_office_type',{p_name:t,p_type:e.target.value},'فواتير '+t+' بقت '+e.target.value);o.type=e.target.value===ANYT?null:e.target.value;loadMeta()}catch(err){e.target.value=o.type||ANYT}return}
+    const n=e.target.dataset.om;if(!n)return;const o=ov.find(x=>x.office===n);
     try{await act('api_office_method',{p_name:n,p_method:e.target.value},'طريقة سداد '+n+' بقت '+e.target.value);o.method=e.target.value;loadMeta()}catch(err){e.target.value=o.method}});
-  $('fnew').onclick=async()=>{const f=[{k:'name',label:'اسم المكتب (زي Eplus)'},{k:'code',label:'كود المكتب في Eplus',ph:'أرقام بس'},{k:'method',label:'طريقة السداد',type:'select',opts:[CASH,BANK],value:CASH}];
+  $('fnew').onclick=async()=>{const f=[{k:'name',label:'اسم المكتب (زي Eplus)'},{k:'code',label:'كود المكتب في Eplus',ph:'أرقام بس'},{k:'type',label:'نوع الفواتير',type:'pick',opts:OTYPES,value:'تصريف'},{k:'method',label:'طريقة السداد',type:'select',opts:[CASH,BANK],value:CASH}];
     if(isAdmin())f.push({k:'only',label:'تحويل فقط (مينفعش كاش)',type:'check'});
     const o=await ask('مكتب جديد',f,'أضف المكتب');if(!o)return;try{await act('api_office_add',{o},'المكتب اتضاف');await loadMeta();vOffices()}catch(e){}};
 }
