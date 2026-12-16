@@ -297,8 +297,8 @@ async function viewPhotos(r){
     try{const x=await bridge('get',{id:p.id});box.outerHTML=x.img?`<img src="${x.img}" alt="صورة الفاتورة" style="width:100%;border-radius:10px;border:1px solid var(--line)">`:'<div class="badc">الصورة مش موجودة على Drive</div>'}
     catch(e){box.outerHTML='<div class="badc">'+esc(e.message)+'</div>'}});
 }
-function groups(rows,fn){const by={};rows.forEach(r=>(by[r.office]=by[r.office]||[]).push(r));
-  return Object.entries(by).map(([o,l])=>`<div class="grp"><span>${esc(o)} (${l.length})</span><span>${money(l.reduce((s,r)=>s+Number(r.net),0))}</span></div>`+l.map(fn).join('')).join('')||'<div class="empty">مفيش فواتير هنا</div>'}
+function groups(rows,fn,noSum){const by={};rows.forEach(r=>(by[r.office]=by[r.office]||[]).push(r));
+  return Object.entries(by).map(([o,l])=>`<div class="grp"><span>${esc(o)} (${l.length})</span><span>${noSum?"":money(l.reduce((s,r)=>s+Number(r.net),0))}</span></div>`+l.map(fn).join('')).join('')||'<div class="empty">مفيش فواتير هنا</div>'}
 const officeOpts=(rows,sel)=>`<option value="">كل المكاتب</option>`+[...new Set(rows.map(r=>r.office))].sort().map(o=>`<option${o===sel?' selected':''}>${esc(o)}</option>`).join('');
 const findRow=id=>S.rows.find(x=>x.id===id)||{};
 function stActs(r){
@@ -567,8 +567,8 @@ async function vOpen(){
     let l=S.rows.filter(r=>(!o||r.office===o)&&(!m||r.method===m)&&(!f||iso(r.date)>=f)&&(!t||iso(r.date)<=t)&&(!q||hit([r.office,r.inv,r.item,r.code,r.id,r.note].join(' '),q)));
     const cmp={new:(a,b)=>dKey(b.date)-dKey(a.date),old:(a,b)=>dKey(a.date)-dKey(b.date),office:(a,b)=>a.office.localeCompare(b.office,'ar')||dKey(a.date)-dKey(b.date),item:(a,b)=>String(a.item).localeCompare(String(b.item),'ar'),big:(a,b)=>b.net-a.net,small:(a,b)=>a.net-b.net}[s];
     l=[...l].sort(cmp);
-    $('osum').textContent=l.length+' سطر · '+money(l.reduce((a,r)=>a+Number(r.net),0));
-    $('ol').innerHTML=s==='office'?groups(l,r=>card(r,stActs(r))):(l.map(r=>card(r,stActs(r))).join('')||'<div class="empty">مفيش فواتير بالاختيارات دي</div>');
+    $('osum').textContent=l.length+' سطر'+(isAdmin()?' · '+money(l.reduce((a,r)=>a+Number(r.net),0)):'');
+    $('ol').innerHTML=s==='office'?groups(l,r=>card(r,stActs(r)),!isAdmin()):(l.map(r=>card(r,stActs(r))).join('')||'<div class="empty">مفيش فواتير بالاختيارات دي</div>');
   };
   ['oq','os','oo','om','of','ot'].forEach(k=>$(k).addEventListener('input',draw));
   $('oc').onclick=()=>{['oq','oo','om','of','ot'].forEach(k=>$(k).value='');$('os').value='new';draw()};
