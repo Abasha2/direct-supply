@@ -71,9 +71,11 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pri);outline-off
 .acts{display:flex;gap:6px;flex-wrap:wrap}
 .selb{display:inline-flex;align-items:center;gap:6px;border:2px solid var(--pri);background:var(--pri2);color:var(--pri);border-radius:10px;padding:2px 10px;font-weight:700;cursor:pointer}
 .selb input{width:24px;height:24px;min-height:0;margin:0}
-.selbar{position:sticky;bottom:8px;z-index:20;background:#103c40;color:#fff;border-radius:var(--r);padding:10px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);margin-top:10px}
-@media (max-width:860px){.selbar{bottom:76px}}
-.selbar .btn{border-color:transparent}
+#sel{position:sticky;top:64px;z-index:20}
+.selbar{background:#103c40;color:#fff;border-radius:var(--r);padding:10px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);margin-bottom:10px}
+
+.selbar .btn{border-color:transparent}.selbar .btn:not(.pri):not(.ok){background:#fff;color:var(--ink);font-weight:700}
+#bc{background:#fff;color:var(--ink)}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:12px}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 .fgrid label,.dlg label{display:grid;gap:3px;font-size:14px;color:var(--mut)}
@@ -507,7 +509,7 @@ async function vDue(method){
   $('view').innerHTML=`<h2>${bank?'سداد تحويل':'سداد كاش'}</h2>
   <div class="bar"><input class="grow" id="dq" placeholder="دوّر: مكتب، مسلسل، صنف"><select id="do">${officeOpts(S.rows,st.office)}</select>
   ${bank?`<select id="dx"><option value="">الكل</option><option value="n"${st.x==='n'?' selected':''}>لسه ماتحولتش</option><option value="y"${st.x==='y'?' selected':''}>تم التحويل</option></select>`:''}</div>
-  <div class="mut" id="dsum"></div><div id="dl"></div><div id="sel"></div>`;
+  <div class="mut" id="dsum"></div><div id="sel"></div><div id="dl"></div>`;
   const acts=r=>{let a='';
     if(bank&&!r.xfer&&isAdmin())a+=B('xfer',r.id,'تم التحويل','ok');
     a+=bank&&!r.xfer?B('pay1',r.id,'اتسددت (بعد التحويل)','',true):B('pay1',r.id,'اتسددت','pri');
