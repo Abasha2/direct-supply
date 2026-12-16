@@ -304,7 +304,22 @@ async function editDlg(r){
 }
 
 /* ---------- home ---------- */
+async function teamHome(){
+  const [h]=await Promise.all([call('api_home'),loadMeta()]);
+  let sugN=0;if(S.meta.sug){try{sugN=(await call('api_suggest')).rows.length}catch(e){}}
+  const tasks=[
+    S.meta.nocode>0&&['nocode','اكتب أكواد الأصناف الناقصة',S.meta.nocode+' صنف من غير كود Eplus'],
+    sugN>0&&['sug','راجع الفواتير اللي اتباعت',sugN+' فاتورة اتباعت، علّم عليها "اتباعت"'],
+    h.nCash>0&&['cash','سدد الفواتير الكاش المستحقة',h.nCash+' فاتورة · '+money(h.cash)],
+    h.nX>0&&['bank','سجّل سداد التحويلات اللي اتحولت',h.nX+' فاتورة اتحولت ومستنية "اتسددت"']
+  ].filter(Boolean);
+  $('view').innerHTML=`<h2>أهلاً ${esc(S.me.name)}</h2>
+    <div class="grp"><span>المطلوب منك</span><span>${tasks.length||''}</span></div>`+
+    (tasks.map(t=>`<button class="tile" data-go="${t[0]}" style="display:block;width:100%;margin-bottom:10px"><strong style="font-size:19px">${t[1]}</strong><small>${t[2]}</small></button>`).join('')||'<div class="empty">مفيش مهام دلوقتي</div>')+
+    `<div class="bar" style="margin-top:14px"><button class="btn pri" data-go="add">+ فاتورة جديدة</button><button class="btn" data-go="open">تحت البيع</button><button class="btn" data-go="search">بحث</button></div>`;
+}
 async function home(){
+  if(!isAdmin())return teamHome();
   const [h,ov]=await Promise.all([call('api_home'),call('api_overview'),loadMeta()]);
   const v=$('view');
   v.innerHTML=`<h2>أهلاً ${esc(S.me.name)}</h2>`+
