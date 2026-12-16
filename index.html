@@ -260,7 +260,7 @@ const photoBtns=r=>(Number(r.att)?B('pv',r.id,'صور الفاتورة ('+r.att+
 
 /* ---------- photos: Drive through the Apps Script bridge ---------- */
 const BRIDGE='https://script.google.com/macros/s/AKfycbwcPXwvUbdBqxUBU4ezp2kCyyPzsDBjZezIxjRIs0JztqZglbtSyeG7x1NLruoV7qcRKA/exec';
-const PHOTO_UPLOAD=false;
+const PHOTO_UPLOAD=true;
 async function bridge(act,o){
   if(!BRIDGE)throw new Error('جسر الصور لسه مش شغال');
   const {data:{session}}=await sb.auth.getSession();if(!session)throw new Error('سجل دخول الأول');
