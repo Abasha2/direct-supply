@@ -510,9 +510,9 @@ async function vAdd(){
   };
   F('phx').onclick=()=>{S.imgIds=[];sync();phDraw();if(F('poolL').innerHTML)poolShow()};
   const poolShow=async()=>{
-    const box=F('poolL');box.innerHTML='<div class="mut">بيحمّل صورك...</div>';
+    const box=F('poolL');box.innerHTML='<div class="mut" style="grid-column:1/-1">بيحمّل صورك...</div>';
     let l;try{l=await call('api_pool_list')}catch(e){box.innerHTML='';return toast(e.message,'bad')}
-    if(!l.length){box.innerHTML='<div class="mut">مفيش صور مرفوعة باسمك في آخر ساعتين</div>';return}
+    if(!l.length){box.innerHTML='<div class="mut" style="grid-column:1/-1">مفيش صور مرفوعة باسمك في آخر ساعتين</div>';return}
     box.innerHTML=l.map(p=>`<button type="button" class="pimg${S.imgIds.includes(p.id)?' on':''}" data-id="${esc(p.id)}"><span class="ld">بتحمّل...</span><small>${esc(p.at)}${isAdmin()?' · '+esc(p.by):''}</small></button>`).join('');
     l.forEach(async p=>{const el=box.querySelector(`[data-id="${p.id}"] .ld`);if(!el)return;
       try{const x=await bridge('get',{id:p.id});el.outerHTML=x.img?`<img src="${x.img}" alt="">`:'<span class="badc">مش موجودة</span>'}catch(e){el.textContent=e.message}});
