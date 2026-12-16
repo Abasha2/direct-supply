@@ -365,7 +365,7 @@ async function vAdd(){
     <label>الخصم %<input id="a_disc" type="number" step="any" inputmode="decimal"></label>
     <label class="nit">سعر الشراء<input id="a_buy" type="number" step="any" inputmode="decimal"></label>
     <div class="nit full mut" style="font-size:14px">اكتب الخصم يطلع سعر الشراء، أو اكتب سعر الشراء يطلع الخصم. الكمية دايماً 1.</div>
-    <label class="it">خصم إضافي<span style="display:flex;gap:6px"><input id="a_extra" type="number" step="any" inputmode="decimal"><select id="a_extraT" style="width:auto"><option value="c">بالنسبة %</option><option value="p">بالجنيه</option></select></span></label>
+    <label class="it">خصم إضافي<span style="display:flex;gap:6px"><input id="a_extra" type="number" step="any" inputmode="decimal" style="flex:1 1 60px"><select id="a_extraT" style="width:auto;flex:0 0 auto;min-width:135px"><option value="c">بالنسبة %</option><option value="p">بالجنيه</option></select></span></label>
     <label class="full">ملاحظات<input id="a_note"></label>
     <div class="full" id="a_warn"></div>
     <div class="full sum" id="a_cur"></div>
@@ -581,7 +581,7 @@ async function vOffices(){
   const ov=await call('api_overview');
   $('view').innerHTML=`<h2>المكاتب</h2><div class="bar"><input class="grow" id="fq" placeholder="دوّر على مكتب أو كود"><button class="btn pri" id="fnew">+ مكتب جديد</button></div><div class="mut" style="margin-bottom:8px">تغيير طريقة السداد هنا بيأثر على الفواتير الجديدة بس.</div><div id="fl"></div>`;
   const draw=()=>{const q=$('fq').value;$('fl').innerHTML=ov.filter(o=>hit(o.office+' '+(o.code||''),q)).sort((a,b)=>a.office.localeCompare(b.office,'ar')).map(o=>`<div class="card"><div class="cbot" style="margin:0;align-items:center">
-     <div><div class="item" style="margin:0">${esc(o.office)}</div><div class="fig">كود Eplus ${esc(o.code||'-')}${o.only?' · <b class="badc">تحويل فقط</b>':''} · الباقي ${money(o.left)} (${o.n} سطر)</div></div>
+     <div><div class="item" style="margin:0">${esc(o.office)}</div><div class="fig">كود Eplus ${esc(o.code||'-')}${o.only?' · <b class="badc">تحويل فقط</b>':''}${isAdmin()?` · الباقي ${money(o.left)} (${o.n} سطر)`:''}</div></div>
      <div style="display:flex;gap:10px;flex-wrap:wrap">
      <label class="mut" style="display:flex;gap:6px;align-items:center">نوع الفواتير${isAdmin()?`<select data-ot="${esc(o.office)}" style="width:auto">${OTYPES.map(t=>`<option${t===(o.type||ANYT)?' selected':''}>${t}</option>`).join('')}</select>`:`<b style="color:var(--ink)">${esc(o.type||ANYT)}</b>`}</label>
      <label class="mut" style="display:flex;gap:6px;align-items:center">طريقة السداد<select data-om="${esc(o.office)}" style="width:auto">${[CASH,BANK].map(m=>`<option${m===o.method?' selected':''}>${m}</option>`).join('')}</select></label></div></div></div>`).join('')||'<div class="empty">مفيش</div>'};
