@@ -770,12 +770,15 @@ async function vUsers(){
   <div class="banner info">بعد ما تضيف مستخدم هنا، اعمل له دخول من Supabase: Authentication ثم Users ثم Add user، بالإيميل <b dir="ltr">اسم-الدخول@direct-supply.test</b> وكلمة سر، وعلّم Auto Confirm. الحساب بيتربط لوحده.</div>`+
     l.map(u=>`<div class="card"><div class="cbot" style="margin:0;align-items:center"><div><div class="item" style="margin:0">${esc(u.name)} <small class="mut" dir="ltr">${esc(u.user)}</small></div>
       <div class="fig">${esc(u.role)} · ${u.active?'<span class="okc">شغال</span>':'<span class="badc">موقوف</span>'} · ${u.login?'ليه دخول'+(u.last?' · آخر دخول '+esc(u.last):''):'<span class="badc">لسه مالوش دخول</span>'}</div></div>
-      <button class="btn sm" data-u="${esc(u.user)}">تعديل</button></div></div>`).join('');
+      <div style="display:flex;gap:6px"><button class="btn sm" data-u="${esc(u.user)}">تعديل</button>${u.user===S.me.user?'':`<button class="btn sm" style="color:var(--bad,#b42318)" data-del="${esc(u.user)}">حذف</button>`}</div></div></div>`).join('');
   const edit=async u=>{const o=await ask(u?'تعديل '+u.name:'مستخدم جديد',[...(u?[]:[{k:'user',label:'اسم الدخول (إنجليزي صغير)',ph:'مثلاً nabil'}]),{k:'name',label:'الاسم اللي يظهر',value:u?u.name:''},
       {k:'role',label:'الصلاحية',type:'select',opts:['فريق',ADMIN],value:u?u.role:'فريق'},{k:'active',label:'الحساب شغال',type:'check',value:u?u.active:true}],'احفظ');
     if(!o)return;try{await act('api_staff_save',{p_user:u?u.user:o.user,p_name:o.name,p_role:o.role,p_active:o.active},'اتحفظ');vUsers()}catch(e){}};
   $('unew').onclick=()=>edit(null);
   $('view').querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>edit(l.find(x=>x.user===b.dataset.u)));
+  $('view').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const u=l.find(x=>x.user===b.dataset.del);
+    if(!confirm('حذف '+u.name+' ('+u.user+') نهائياً؟\nالدخول بتاعه هيتمسح ومش هيقدر يدخل تاني. الفواتير والسجل اللي عملها هيفضلوا زي ما هم.'))return;
+    try{await act('api_staff_delete',{p_user:u.user},'اتحذف');vUsers()}catch(e){}});
 }
 
 start();
