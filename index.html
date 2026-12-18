@@ -121,7 +121,7 @@ dialog::backdrop{background:rgba(10,20,25,.45)}
 </style>
 </head>
 <body>
-<div class="topbar"><b>Direct Supply</b><span class="who" id="who"></span><button id="pw" hidden>كلمة السر</button><button id="out" hidden>خروج</button></div>
+<div class="topbar"><b>Direct Supply</b><span class="who" id="who"></span><button id="out" hidden>خروج</button></div>
 <div class="testbar">فترة تشغيل تجريبي: سجّل كل حاجة هنا، وكمل في الشيت القديم زي ما انت لحد ما نقول.</div>
 <div id="loginWrap" hidden>
   <form class="login" id="login">
@@ -201,36 +201,70 @@ function idleReset(){clearTimeout(idleT);if(S.me&&!isAdmin())idleT=setTimeout(as
 ['click','keydown','touchstart'].forEach(e=>document.addEventListener(e,idleReset,{passive:true}));
 async function start(){
   const {data:{session}}=await sb.auth.getSession();
-  $('loginWrap').hidden=!!session;$('app').hidden=!session;$('bottom').hidden=!session;$('out').hidden=!session;$('pw').hidden=!session;
+  $('loginWrap').hidden=!!session;$('app').hidden=!session;$('bottom').hidden=!session;$('out').hidden=!session;
   if(!session){S.me=null;$('who').textContent='';return}
   try{await loadMeta()}catch(e){$('view').innerHTML='<div class="banner bad">'+esc(e.message)+'</div>';return}
   if(!S.meta){await sb.auth.signOut();await start();$('lerr').textContent='الحساب ده مش متسجل في البرنامج أو موقوف';return}
+  if(!S.booted){S.booted=true;S.tab=P().first||'home'}
   idleReset();go(S.tab);
 }
 async function loadMeta(){S.meta=await call('api_meta');if(!S.meta)return;S.me=S.meta.me;$('who').textContent=S.me.name+' · '+S.me.role;
+  try{S.prefs=await call('api_my_prefs',{p:null})||{}}catch(e){S.prefs={}}applyPrefs();
   S.items=S.meta.items||[];S.codeMap={};S.nameMap={};S.items.forEach(i=>{S.codeMap[i.code]=i.name;S.nameMap[norm(i.name)]=i.code});nav()}
+/* ---------- إعدادات كل مستخدم ---------- */
+const FONTS=[['14','صغير'],['16','عادي'],['18','كبير'],['20','كبير جداً']];
+const BAR_ICONS={snap:['صوّر','◉'],add:['جديدة','+'],open:['تحت البيع','◷'],bank:['تحويل','⇄'],cash:['كاش','¤'],sug:['المقترح','✓'],search:['بحث','⌕'],offices:['المكاتب','▦']};
+const P=()=>Object.assign({font:'16',order:[],first:'home',bar:['snap','add','open','bank'],openSort:'new'},S.prefs||{});
+function applyPrefs(){document.body.style.zoom=(Number(P().font)||16)/16}
+async function savePrefs(p){S.prefs=Object.assign({},S.prefs,p);applyPrefs();nav();try{await call('api_my_prefs',{p:S.prefs});toast('اتحفظ','ok')}catch(e){toast(e.message,'bad')}}
+function navMain(){const ord=P().order,cut=NAV.findIndex(t=>t[0]==='-'),top=NAV.slice(0,cut);
+  const ix=k=>{const i=ord.indexOf(k);return i<0?100+top.findIndex(t=>t[0]===k):i};
+  return [...top].sort((a,b)=>ix(a[0])-ix(b[0])).concat(NAV.slice(cut))}
+async function vMe(){
+  const p=P(),pages=NAV.filter(t=>t[0]!=='-'&&t[0]!=='me'&&allowed(t)),barOk=Object.keys(BAR_ICONS).filter(k=>k==='snap'||pages.some(t=>t[0]===k));
+  const lst=navMain().filter(t=>t[0]!=='-'&&t[0]!=='me'&&!(t[2]==='admin')&&allowed(t));
+  $('view').innerHTML=`<h2>حسابي</h2>
+  <div class="panel"><h3 style="margin-top:0">حجم الخط</h3><div class="pick" id="mf">${FONTS.map(f=>`<button type="button" data-v="${f[0]}"${f[0]===String(p.font)?' class="on"':''} style="font-size:${f[0]}px">${f[1]}</button>`).join('')}</div></div>
+  <div class="panel"><h3 style="margin-top:0">أول صفحة تفتح لما تدخل</h3><select id="mfirst">${pages.map(t=>`<option value="${t[0]}"${t[0]===p.first?' selected':''}>${esc(t[1])}</option>`).join('')}</select></div>
+  <div class="panel"><h3 style="margin-top:0">ترتيب القائمة</h3><div class="mut" style="margin-bottom:8px">حرّك الصفحات لفوق ولتحت بالترتيب اللي يريحك.</div><div id="mord">${lst.map((t,i)=>`<div class="card" style="display:flex;align-items:center;gap:8px;padding:8px 12px;margin-bottom:6px"><span class="grow" style="flex:1">${esc(t[1])}</span><button class="btn sm" data-up="${t[0]}"${i?'':' disabled'}>▲</button><button class="btn sm" data-dn="${t[0]}"${i<lst.length-1?'':' disabled'}>▼</button></div>`).join('')}</div></div>
+  <div class="panel"><h3 style="margin-top:0">زراير الموبايل اللي تحت (اختار 4)</h3><div class="pick" id="mbar">${barOk.map(k=>`<button type="button" data-v="${k}"${p.bar.includes(k)?' class="on"':''}>${BAR_ICONS[k][1]} ${BAR_ICONS[k][0]}</button>`).join('')}</div></div>
+  <div class="panel"><h3 style="margin-top:0">ترتيب "تحت البيع" لما تفتحها</h3><select id="msort"><option value="new">الأحدث الأول</option><option value="old">الأقدم الأول</option><option value="office">حسب المكتب</option><option value="item">حسب الصنف</option><option value="big">الصافي الأكبر</option><option value="small">الصافي الأصغر</option></select></div>
+  <div class="panel"><h3 style="margin-top:0">كلمة السر</h3><button class="btn" id="mpw">غيّر كلمة السر</button></div>
+  <div class="mut">الإعدادات دي ليك انت بس، ومتسجلة على حسابك فبتظهر على الموبايل والكمبيوتر.</div>`;
+  $('msort').value=p.openSort;
+  $('mf').onclick=e=>{const b=e.target.closest('[data-v]');if(b)savePrefs({font:b.dataset.v}).then(vMe)};
+  $('mfirst').onchange=e=>savePrefs({first:e.target.value});
+  $('msort').onchange=e=>{LS.set('open',{sort:e.target.value,office:'',method:''});savePrefs({openSort:e.target.value})};
+  $('mord').onclick=e=>{const b=e.target.closest('[data-up],[data-dn]');if(!b)return;const ks=lst.map(t=>t[0]),k=b.dataset.up||b.dataset.dn,i=ks.indexOf(k),j=b.dataset.up?i-1:i+1;
+    [ks[i],ks[j]]=[ks[j],ks[i]];savePrefs({order:ks}).then(vMe)};
+  $('mbar').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;let bar=P().bar.filter(k=>barOk.includes(k));const k=b.dataset.v;
+    if(bar.includes(k))bar=bar.filter(x=>x!==k);else{if(bar.length>=4)return toast('4 بس. شيل واحد الأول','bad');bar.push(k)}
+    if(!bar.length)return toast('سيب زرار واحد على الأقل','bad');savePrefs({bar:barOk.filter(x=>bar.includes(x))}).then(vMe)};
+  $('mpw').onclick=changePw;
+}
 $('login').addEventListener('submit',async e=>{
   e.preventDefault();$('lerr').textContent='';
   const {error}=await sb.auth.signInWithPassword({email:$('u').value.trim().toLowerCase()+DOMAIN,password:$('p').value});
   if(error){$('lerr').textContent='اسم المستخدم أو كلمة السر غلط';return}
-  $('p').value='';S.tab='home';start();
+  $('p').value='';S.booted=false;S.prefs={};start();
 });
-$('out').onclick=async()=>{await sb.auth.signOut();start()};
-$('pw').onclick=async()=>{const o=await ask('غيّر كلمة السر',[{k:'a',label:'كلمة السر الجديدة (6 حروف على الأقل)',type:'password'},{k:'b',label:'اكتبها تاني',type:'password'}],'غيّر');
+$('out').onclick=async()=>{await sb.auth.signOut();S.booted=false;S.prefs={};applyPrefs();start()};
+async function changePw(){const o=await ask('غيّر كلمة السر',[{k:'a',label:'كلمة السر الجديدة (6 حروف على الأقل)',type:'password'},{k:'b',label:'اكتبها تاني',type:'password'}],'غيّر');
   if(!o)return;if(o.a.length<6)return toast('كلمة السر لازم 6 حروف على الأقل','bad');if(o.a!==o.b)return toast('الاتنين مش زي بعض','bad');
-  const {error}=await sb.auth.updateUser({password:o.a});if(error)return toast(error.message,'bad');toast('كلمة السر اتغيرت. استخدمها المرة الجاية','ok')};
+  const {error}=await sb.auth.updateUser({password:o.a});if(error)return toast(error.message,'bad');toast('كلمة السر اتغيرت. استخدمها المرة الجاية','ok')}
 
 /* ---------- navigation ---------- */
 const NAV=[
   ['home','الرئيسية'],['add','فاتورة جديدة'],['open','تحت البيع'],['bank','سداد تحويل'],['cash','سداد كاش'],
   ['sug','مقترح للسداد','sug'],['search','بحث'],['offices','المكاتب'],['nocode','أكواد ناقصة','nocode'],
-  ['-'],['balances','أرصدة الأصناف','admin'],['stock','رصيد Eplus','admin'],['rets','المرتجعات','admin'],['log','السجل','admin'],['users','المستخدمين','admin']];
+  ['-'],['balances','أرصدة الأصناف','admin'],['stock','رصيد Eplus','admin'],['rets','المرتجعات','admin'],['log','السجل','admin'],['users','المستخدمين','admin'],['me','حسابي']];
 const allowed=t=>!t[2]||(t[2]==='admin'?isAdmin():t[2]==='sug'?!!S.meta.sug:t[2]==='nocode'?S.meta.nocode>0:true);
 function nav(){
-  $('side').innerHTML=NAV.filter(t=>t[0]==='-'?isAdmin():allowed(t)).map(t=>t[0]==='-'?'<hr>':`<button data-t="${t[0]}"${t[0]===S.tab?' class="on"':''}>${t[1]}${t[0]==='nocode'?`<span class="cnt">${S.meta.nocode}</span>`:''}</button>`).join('');
-  const bt=[['home','الرئيسية','⌂'],['snap','صوّر','◉'],['add','جديدة','+'],['open','تحت البيع','◷'],['bank','سداد','⇄'],['more','المزيد','⋯']];
-  const main=['home','add','open','bank','cash'];
-  $('bottom').innerHTML=bt.map(t=>`<button data-t="${t[0]}"${(t[0]===S.tab||(t[0]==='bank'&&S.tab==='cash')||(t[0]==='more'&&!main.includes(S.tab)))?' class="on"':''}><span class="ic">${t[2]}</span>${t[1]}</button>`).join('');
+  $('side').innerHTML=navMain().filter(t=>t[0]==='-'?true:allowed(t)).filter((t,i,a)=>t[0]!=='-'||isAdmin()||false).map(t=>t[0]==='-'?'<hr>':`<button data-t="${t[0]}"${t[0]===S.tab?' class="on"':''}>${t[1]}${t[0]==='nocode'?`<span class="cnt">${S.meta.nocode}</span>`:''}</button>`).join('');
+  const bar=P().bar.filter(k=>BAR_ICONS[k]&&(k==='snap'||NAV.some(t=>t[0]===k&&allowed(t)))).slice(0,4);
+  const bt=[['home','الرئيسية','⌂'],...bar.map(k=>[k,BAR_ICONS[k][0],BAR_ICONS[k][1]]),['more','المزيد','⋯']];
+  const main=['home',...bar];
+  $('bottom').innerHTML=bt.map(t=>`<button data-t="${t[0]}"${(t[0]===S.tab||(t[0]==='more'&&!main.includes(S.tab)))?' class="on"':''}><span class="ic">${t[2]}</span>${t[1]}</button>`).join('');
 }
 document.addEventListener('click',e=>{const b=e.target.closest('#side button[data-t],#bottom button[data-t],[data-go]');if(!b)return;const t=b.dataset.t||b.dataset.go;
   if(t==='more'){moreSheet();return}if(t==='snap'){snapUpload();return}go(t)});
@@ -242,7 +276,7 @@ function go(t){
   if(!NAV.some(n=>n[0]===t&&allowed(n)))t='home';
   S.tab=t;S.sel={};nav();window.scrollTo(0,0);
   const v=$('view');v.onclick=null;v.innerHTML='<div class="ld">بيحمّل...</div>';
-  ({home,add:vAdd,open:vOpen,bank:()=>vDue(BANK),cash:()=>vDue(CASH),sug:vSug,search:vSearch,offices:vOffices,nocode:vNocode,balances:vBal,stock:vStock,rets:vRets,log:vLog,users:vUsers})[t]()
+  ({home,add:vAdd,open:vOpen,bank:()=>vDue(BANK),cash:()=>vDue(CASH),sug:vSug,search:vSearch,offices:vOffices,nocode:vNocode,balances:vBal,stock:vStock,rets:vRets,log:vLog,users:vUsers,me:vMe})[t]()
     .catch(e=>v.innerHTML='<div class="banner bad">'+esc(e.message)+'</div>');
 }
 
@@ -565,7 +599,7 @@ async function vAdd(){
 /* ---------- تحت البيع ---------- */
 async function vOpen(){
   S.rows=await call('api_open');
-  const st=LS.get('open',{sort:'new',office:'',method:''});
+  const st=LS.get('open',{sort:P().openSort,office:'',method:''});
   $('view').innerHTML=`<h2>تحت البيع</h2>
   <div class="bar"><input class="grow" id="oq" placeholder="دوّر: مكتب، مسلسل، صنف، كود (زي Eplus: بن%دول)"></div>
   <div class="bar">
