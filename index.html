@@ -121,7 +121,7 @@ dialog::backdrop{background:rgba(10,20,25,.45)}
 </style>
 </head>
 <body>
-<div class="topbar"><b>Direct Supply</b><span class="who" id="who"></span><button id="out" hidden>خروج</button></div>
+<div class="topbar"><b>Direct Supply</b><span class="who" id="who"></span><button id="pw" hidden>كلمة السر</button><button id="out" hidden>خروج</button></div>
 <div class="testbar">فترة تشغيل تجريبي: سجّل كل حاجة هنا، وكمل في الشيت القديم زي ما انت لحد ما نقول.</div>
 <div id="loginWrap" hidden>
   <form class="login" id="login">
@@ -201,7 +201,7 @@ function idleReset(){clearTimeout(idleT);if(S.me&&!isAdmin())idleT=setTimeout(as
 ['click','keydown','touchstart'].forEach(e=>document.addEventListener(e,idleReset,{passive:true}));
 async function start(){
   const {data:{session}}=await sb.auth.getSession();
-  $('loginWrap').hidden=!!session;$('app').hidden=!session;$('bottom').hidden=!session;$('out').hidden=!session;
+  $('loginWrap').hidden=!!session;$('app').hidden=!session;$('bottom').hidden=!session;$('out').hidden=!session;$('pw').hidden=!session;
   if(!session){S.me=null;$('who').textContent='';return}
   try{await loadMeta()}catch(e){$('view').innerHTML='<div class="banner bad">'+esc(e.message)+'</div>';return}
   if(!S.meta){await sb.auth.signOut();await start();$('lerr').textContent='الحساب ده مش متسجل في البرنامج أو موقوف';return}
@@ -216,6 +216,9 @@ $('login').addEventListener('submit',async e=>{
   $('p').value='';S.tab='home';start();
 });
 $('out').onclick=async()=>{await sb.auth.signOut();start()};
+$('pw').onclick=async()=>{const o=await ask('غيّر كلمة السر',[{k:'a',label:'كلمة السر الجديدة (6 حروف على الأقل)',type:'password'},{k:'b',label:'اكتبها تاني',type:'password'}],'غيّر');
+  if(!o)return;if(o.a.length<6)return toast('كلمة السر لازم 6 حروف على الأقل','bad');if(o.a!==o.b)return toast('الاتنين مش زي بعض','bad');
+  const {error}=await sb.auth.updateUser({password:o.a});if(error)return toast(error.message,'bad');toast('كلمة السر اتغيرت. استخدمها المرة الجاية','ok')};
 
 /* ---------- navigation ---------- */
 const NAV=[
