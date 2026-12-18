@@ -677,7 +677,7 @@ async function payDlg(l){
 /* ---------- مقترح للسداد ---------- */
 async function vSug(){
   const d=await call('api_suggest');S.rows=d.rows.map(r=>({...r,type:'تصريف',status:OPEN}));S.sugInfo=d;
-  try{S.balReq=await call('api_balance_status')}catch(e){S.balReq=null}sugDraw();balWatch();
+  S.balReq=null;if(isAdmin()){try{S.balReq=await call('api_balance_status')}catch(e){}}sugDraw();balWatch();
 }
 const BAL_ST={waiting:['warn','مستني Eplus يبدأ'],running:['warn','Eplus بيقرا الأرصدة دلوقتي'],done:['ok','الأرصدة اتطابقت'],eplus_closed:['bad','Eplus مقفول، مااتعملش حاجة. جرّب تاني لما يتفتح'],failed:['bad','المطابقة ماكملتش']};
 function balBox(){const b=S.balReq||{},s=BAL_ST[b.status],busy=b.status==='waiting'||b.status==='running';
@@ -693,7 +693,7 @@ function balBind(){const g=$('balgo');if(g)g.onclick=async()=>{g.disabled=true;t
 function sugDraw(){
   const d=S.sugInfo,st=S.sugSt||{office:'',sort:'office'};
   const by={};S.rows.forEach(r=>{by[r.office]=by[r.office]||{n:0,s:0};by[r.office].n++;by[r.office].s+=Number(r.net)});
-  $('view').innerHTML=`<h2>مقترح للسداد</h2>${balBox()}
+  $('view').innerHTML=`<h2>مقترح للسداد</h2>${isAdmin()?balBox():''}
   <div class="banner info">الفواتير دي اتباعت كلها على حسب رصيد Eplus (الأقدم بيتباع الأول). "اتباعت" بتنقلها لصفحة السداد.${d.noBal?` · ${d.noBal} صنف من غير رصيد Eplus`:''}</div>
   <div class="bar"><select id="so"><option value="">كل المكاتب (${S.rows.length} · ${money(S.rows.reduce((a,r)=>a+Number(r.net),0))})</option>${Object.entries(by).sort((a,b)=>b[1].s-a[1].s).map(([o,x])=>`<option value="${esc(o)}"${o===st.office?' selected':''}>${esc(o)} (${x.n} · ${money(x.s)})</option>`).join('')}</select>
   <select id="ss"><option value="office">حسب المكتب</option><option value="old">الأقدم الأول</option><option value="new">الأحدث الأول</option><option value="amt">الأكبر قيمة</option></select></div><div id="sl"></div>`;
