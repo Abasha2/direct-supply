@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b5d63">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://aoqbxyzcdjlubcoprbpj.supabase.co wss://aoqbxyzcdjlubcoprbpj.supabase.co https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <title>Direct Supply</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
@@ -139,7 +140,7 @@ dialog::backdrop{background:rgba(10,20,25,.45)}
 <nav class="bottom" id="bottom" hidden></nav>
 <dialog id="dlg"></dialog>
 <div id="toast"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
 <script>
 {
 const URL_='https://aoqbxyzcdjlubcoprbpj.supabase.co', KEY='sb_publishable_4xFJsyPmCHEXqSrIEcijaQ_o-RmtyQk';
@@ -150,6 +151,11 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
+const VER='2026-12-18b';
+/* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
+const digits=s=>String(s??'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+/* only our own JPEG data URLs from the photo bridge go into <img src> */
+const jpg=u=>/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(u||''))?String(u):'';
 const todayISO=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'});
 const dKey=d=>{const p=String(d||'').split('/');return p.length===3?(+p[2])*10000+(+p[1])*100+(+p[0]):0};
 const S={tab:'home',meta:null,me:null,rows:[],sel:{},method:BANK,items:[],codeMap:{},nameMap:{}};
@@ -157,14 +163,27 @@ const isAdmin=()=>!!S.me&&S.me.role===ADMIN;
 const LS={get:(k,d)=>{try{return JSON.parse(localStorage.getItem('ds_'+k))??d}catch(e){return d}},set:(k,v)=>localStorage.setItem('ds_'+k,JSON.stringify(v))};
 
 /* ---------- helpers ---------- */
-function toast(msg,kind){const t=document.createElement('div');t.className='tst '+(kind||'');t.textContent=msg;$('toast').appendChild(t);setTimeout(()=>t.remove(),kind==='bad'?6000:3200)}
-async function call(fn,args){
-  const r=await sb.rpc(fn,args||{});
-  if(r.error){if(/JWT|not authenticated/i.test(r.error.message)){await sb.auth.signOut();start()}throw new Error(r.error.message)}
+function toast(msg,kind){if(!msg)return;const t=document.createElement('div');t.className='tst '+(kind||'');t.textContent=msg;$('toast').appendChild(t);setTimeout(()=>t.remove(),kind==='bad'?6000:3200)}
+/* network / server errors in Arabic */
+const NETMSG='مفيش اتصال بالنت أو السيرفر مش بيرد. جرّب تاني';
+const arMsg=m=>{m=String(m||'');if(/Failed to fetch|NetworkError|Load failed|network|fetch|timeout|ECONN|502|503|504/i.test(m)&&!/[؀-ۿ]/.test(m))return NETMSG;
+  if(!/[؀-ۿ]/.test(m))return 'حصلت مشكلة: '+m+'. جرّب تاني';return m};
+/* every go() gets a number; a read that finishes after the user moved on is dropped quietly */
+let goSeq=0;
+const stale=()=>Object.assign(new Error(''),{stale:true});
+async function call(fn,args,keep){
+  const my=goSeq;let r;
+  try{r=await sb.rpc(fn,args||{})}catch(e){throw new Error(arMsg(e&&e.message))}
+  if(r.error){if(/JWT|not authenticated/i.test(r.error.message)){await sb.auth.signOut({scope:'local'});start()}throw new Error(arMsg(r.error.message))}
+  if(!keep&&my!==goSeq)throw stale();
   if(r.data&&r.data.error)throw new Error(r.data.error);
   return r.data;
 }
-async function act(fn,args,okMsg){try{const d=await call(fn,args);if(okMsg)toast(okMsg,'ok');return d}catch(e){toast(e.message,'bad');throw e}}
+/* money and admin actions: one at a time, never dropped as stale */
+let busy=false;
+async function act(fn,args,okMsg){
+  if(busy){toast('استنى، فيه عملية لسه شغالة','bad');throw stale()}
+  busy=true;try{const d=await call(fn,args,true);if(okMsg)toast(okMsg,'ok');return d}catch(e){toast(e.message,'bad');throw e}finally{busy=false}}
 function norm(s){return String(s??'').toLowerCase().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ـ/g,'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٪/g,'%')}
 function hit(hay,q){
   const h=norm(hay),ws=norm(q).trim().split(/\s+/).filter(Boolean);
@@ -180,15 +199,15 @@ function ask(title,fields,okText,opts){
   return new Promise(res=>{
     const d=$('dlg');
     d.innerHTML=`<form class="dlg" method="dialog"><h3>${esc(title)}</h3>${opts.html||''}`+fields.map(x=>{
-      const v=esc(x.value??'');
-      if(x.type==='select')return `<label>${esc(x.label)}<select name="${x.k}">${x.opts.map(o=>`<option${String(o)===String(x.value)?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
-      if(x.type==='pick')return `<label>${esc(x.label)}<input type="hidden" name="${x.k}" value="${v}"></label><div class="pick" data-k="${x.k}">${x.opts.map(o=>`<button type="button" data-v="${esc(o)}"${o===x.value?' class="on"':''}>${esc(o)}</button>`).join('')}</div>`;
-      if(x.type==='check')return `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="${x.k}" style="width:22px;min-height:22px"${x.value?' checked':''}>${esc(x.label)}</label>`;
-      return `<label>${esc(x.label)}<input name="${x.k}" type="${x.type||'text'}" value="${v}" placeholder="${esc(x.ph||'')}"${x.type==='number'?' step="any" inputmode="decimal"':''}${x.list?` list="${x.list}"`:''}></label>`;
+      const v=esc(x.value??''),k=esc(x.k);
+      if(x.type==='select')return `<label>${esc(x.label)}<select name="${k}">${x.opts.map(o=>`<option${String(o)===String(x.value)?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+      if(x.type==='pick')return `<label>${esc(x.label)}<input type="hidden" name="${k}" value="${v}"></label><div class="pick" data-k="${k}">${x.opts.map(o=>`<button type="button" data-v="${esc(o)}"${o===x.value?' class="on"':''}>${esc(o)}</button>`).join('')}</div>`;
+      if(x.type==='check')return `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="${k}" style="width:22px;min-height:22px"${x.value?' checked':''}>${esc(x.label)}</label>`;
+      return `<label>${esc(x.label)}<input name="${k}" type="${esc(x.type||'text')}" value="${v}" placeholder="${esc(x.ph||'')}"${x.type==='number'?' step="any" inputmode="decimal"':''}${x.list?` list="${esc(x.list)}"`:''}></label>`;
     }).join('')+`<div class="bar"><button class="btn ${opts.danger?'red':'pri'}" value="ok">${esc(okText||'تمام')}</button><button class="btn" value="no" formnovalidate>رجوع</button></div></form>`;
-    d.querySelectorAll('.pick').forEach(p=>p.onclick=e=>{const b=e.target.closest('button');if(!b)return;p.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));d.querySelector(`[name="${p.dataset.k}"]`).value=b.dataset.v});
+    d.querySelectorAll('.pick').forEach(p=>p.onclick=e=>{const b=e.target.closest('button');if(!b)return;p.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));d.querySelector(`[name="${CSS.escape(p.dataset.k)}"]`).value=b.dataset.v});
     const f=d.querySelector('form');
-    d.onclose=()=>{if(d.returnValue!=='ok')return res(null);const o={};fields.forEach(x=>o[x.k]=x.type==='check'?f.elements[x.k].checked:String(f.elements[x.k].value).trim());res(o)};
+    d.onclose=()=>{if(d.open)return;/* a late close event from the dialog before */if(d.returnValue!=='ok')return res(null);const o={};fields.forEach(x=>o[x.k]=x.type==='check'?f.elements[x.k].checked:String(f.elements[x.k].value).trim());res(o)};
     d.returnValue='';d.showModal();
     const first=f.querySelector('input:not([type=hidden]),select');if(first)first.focus();
   });
@@ -197,14 +216,14 @@ const sure=(t,okText,danger)=>ask(t,[],okText||'أيوه',{danger});
 
 /* ---------- login ---------- */
 let idleT;
-function idleReset(){clearTimeout(idleT);if(S.me&&!isAdmin())idleT=setTimeout(async()=>{await sb.auth.signOut();toast('اتعمل خروج بعد 10 دقايق من غير استخدام');start()},10*60*1000)}
+function idleReset(){clearTimeout(idleT);if(S.me&&!isAdmin())idleT=setTimeout(async()=>{await sb.auth.signOut({scope:'local'});toast('اتعمل خروج بعد 10 دقايق من غير استخدام');start()},10*60*1000)}
 ['click','keydown','touchstart'].forEach(e=>document.addEventListener(e,idleReset,{passive:true}));
 async function start(){
   const {data:{session}}=await sb.auth.getSession();
   $('loginWrap').hidden=!!session;$('app').hidden=!session;$('bottom').hidden=!session;$('out').hidden=!session;
-  if(!session){S.me=null;$('who').textContent='';return}
+  if(!session){S.me=null;$('who').textContent='';$('view').innerHTML='';if($('dlg').open)$('dlg').close();clearTimeout(idleT);return}
   try{await loadMeta()}catch(e){$('view').innerHTML='<div class="banner bad">'+esc(e.message)+'</div>';return}
-  if(!S.meta){await sb.auth.signOut();await start();$('lerr').textContent='الحساب ده مش متسجل في البرنامج أو موقوف';return}
+  if(!S.meta){await sb.auth.signOut({scope:'local'});await start();$('lerr').textContent='الحساب ده مش متسجل في البرنامج أو موقوف';return}
   if(!S.booted){S.booted=true;S.tab=P().first||'home'}
   idleReset();go(S.tab);
 }
@@ -244,14 +263,14 @@ async function vMe(){
 }
 $('login').addEventListener('submit',async e=>{
   e.preventDefault();$('lerr').textContent='';
-  const {error}=await sb.auth.signInWithPassword({email:$('u').value.trim().toLowerCase()+DOMAIN,password:$('p').value});
-  if(error){$('lerr').textContent='اسم المستخدم أو كلمة السر غلط';return}
+  let error;try{({error}=await sb.auth.signInWithPassword({email:$('u').value.trim().toLowerCase()+DOMAIN,password:$('p').value}))}catch(x){error=x}
+  if(error){$('lerr').textContent=/invalid.login|invalid_credentials|invalid_grant/i.test(error.message||'')?'اسم المستخدم أو كلمة السر غلط':arMsg(error.message);return}
   $('p').value='';S.booted=false;S.prefs={};start();
 });
-$('out').onclick=async()=>{await sb.auth.signOut();S.booted=false;S.prefs={};applyPrefs();start()};
-async function changePw(){const o=await ask('غيّر كلمة السر',[{k:'a',label:'كلمة السر الجديدة (6 حروف على الأقل)',type:'password'},{k:'b',label:'اكتبها تاني',type:'password'}],'غيّر');
-  if(!o)return;if(o.a.length<6)return toast('كلمة السر لازم 6 حروف على الأقل','bad');if(o.a!==o.b)return toast('الاتنين مش زي بعض','bad');
-  const {error}=await sb.auth.updateUser({password:o.a});if(error)return toast(error.message,'bad');toast('كلمة السر اتغيرت. استخدمها المرة الجاية','ok')}
+$('out').onclick=async()=>{await sb.auth.signOut({scope:'local'});S.booted=false;S.prefs={};applyPrefs();start()};
+async function changePw(){const o=await ask('غيّر كلمة السر',[{k:'a',label:'كلمة السر الجديدة (8 حروف على الأقل)',type:'password'},{k:'b',label:'اكتبها تاني',type:'password'}],'غيّر');
+  if(!o)return;if(o.a.length<8)return toast('كلمة السر لازم 8 حروف على الأقل','bad');if(o.a!==o.b)return toast('الاتنين مش زي بعض','bad');
+  let error;try{({error}=await sb.auth.updateUser({password:o.a}))}catch(x){error=x}if(error)return toast(arMsg(error.message),'bad');toast('كلمة السر اتغيرت. استخدمها المرة الجاية','ok')}
 
 /* ---------- navigation ---------- */
 const NAV=[
@@ -260,7 +279,7 @@ const NAV=[
   ['-'],['balances','أرصدة الأصناف','admin'],['stock','رصيد Eplus','admin'],['rets','المرتجعات','admin'],['log','السجل','admin'],['users','المستخدمين','admin'],['me','حسابي']];
 const allowed=t=>!t[2]||(t[2]==='admin'?isAdmin():t[2]==='sug'?!!S.meta.sug:t[2]==='nocode'?S.meta.nocode>0:true);
 function nav(){
-  $('side').innerHTML=navMain().filter(t=>t[0]==='-'?true:allowed(t)).filter((t,i,a)=>t[0]!=='-'||isAdmin()||false).map(t=>t[0]==='-'?'<hr>':`<button data-t="${t[0]}"${t[0]===S.tab?' class="on"':''}>${t[1]}${t[0]==='nocode'?`<span class="cnt">${S.meta.nocode}</span>`:''}</button>`).join('');
+  $('side').innerHTML=navMain().filter(t=>t[0]==='-'?true:allowed(t)).filter((t,i,a)=>t[0]!=='-'||isAdmin()||false).map(t=>t[0]==='-'?'<hr>':`<button data-t="${t[0]}"${t[0]===S.tab?' class="on"':''}>${t[1]}${t[0]==='nocode'?`<span class="cnt">${num(S.meta.nocode)}</span>`:''}</button>`).join('');
   const bar=P().bar.filter(k=>BAR_ICONS[k]&&(k==='snap'||NAV.some(t=>t[0]===k&&allowed(t)))).slice(0,4);
   const bt=[['home','الرئيسية','⌂'],...bar.map(k=>[k,BAR_ICONS[k][0],BAR_ICONS[k][1]]),['more','المزيد','⋯']];
   const main=['home',...bar];
@@ -274,11 +293,22 @@ function moreSheet(){
 }
 function go(t){
   if(!NAV.some(n=>n[0]===t&&allowed(n)))t='home';
-  S.tab=t;S.sel={};nav();window.scrollTo(0,0);
+  S.tab=t;S.sel={};nav();window.scrollTo(0,0);const my=++goSeq;
   const v=$('view');v.onclick=null;v.innerHTML='<div class="ld">بيحمّل...</div>';
   ({home,add:vAdd,open:vOpen,bank:()=>vDue(BANK),cash:()=>vDue(CASH),sug:vSug,search:vSearch,offices:vOffices,nocode:vNocode,balances:vBal,stock:vStock,rets:vRets,log:vLog,users:vUsers,me:vMe})[t]()
-    .catch(e=>v.innerHTML='<div class="banner bad">'+esc(e.message)+'</div>');
+    .catch(e=>{if(e.stale||my!==goSeq)return;v.innerHTML='<div class="banner bad">'+esc(e.message)+'</div>'});
+  verCheck();
 }
+/* new upload on the site -> banner that reloads (checked at most every 5 minutes) */
+let verAt=0;
+async function verCheck(){
+  if(location.protocol!=='https:'||Date.now()-verAt<5*60*1000||$('verb'))return;verAt=Date.now();
+  try{const t=await fetch(location.pathname,{cache:'no-store'}).then(r=>r.ok?r.text():'');const m=t.match(/const VER='([^']+)'/);
+    if(m&&m[1]!==VER){const b=document.createElement('button');b.id='verb';b.type='button';b.className='btn pri';
+      b.style.cssText='position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:50;box-shadow:0 4px 14px rgba(0,0,0,.2)';
+      b.textContent='فيه تحديث للبرنامج. دوس هنا';b.onclick=()=>location.reload();document.body.appendChild(b)}}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')verCheck()});
 
 /* ---------- invoice card ---------- */
 const stCls={[OPEN]:'s-open',[DUE]:'s-due',[PAID]:'s-paid',[RET]:'s-ret'};
@@ -342,7 +372,7 @@ async function viewPhotos(r){
   $('pv').onclick=async e=>{const id=e.target.dataset.del;if(!id)return;d.close();if(!await sure('تشيل الصورة دي من الفاتورة؟ الملف بيفضل على Drive.','شيلها',true))return;
     try{await act('api_photo_del',{p_line:r.id,p_file:id},'الصورة اتشالت');refresh()}catch(err){}};
   l.forEach(async(p,i)=>{const box=d.querySelector(`[data-i="${i}"]`);
-    try{const x=await bridge('get',{id:p.id});box.outerHTML=x.img?`<img src="${x.img}" alt="صورة الفاتورة" style="width:100%;border-radius:10px;border:1px solid var(--line)">`:'<div class="badc">الصورة مش موجودة على Drive</div>'}
+    try{const x=await bridge('get',{id:p.id});box.outerHTML=jpg(x.img)?`<img src="${esc(jpg(x.img))}" alt="صورة الفاتورة" style="width:100%;border-radius:10px;border:1px solid var(--line)">`:'<div class="badc">الصورة مش موجودة على Drive</div>'}
     catch(e){box.outerHTML='<div class="badc">'+esc(e.message)+'</div>'}});
 }
 function groups(rows,fn,noSum){const by={};rows.forEach(r=>(by[r.office]=by[r.office]||[]).push(r));
@@ -350,9 +380,9 @@ function groups(rows,fn,noSum){const by={};rows.forEach(r=>(by[r.office]=by[r.of
 const officeOpts=(rows,sel)=>`<option value="">كل المكاتب</option>`+[...new Set(rows.map(r=>r.office))].sort().map(o=>`<option${o===sel?' selected':''}>${esc(o)}</option>`).join('');
 const findRow=id=>S.rows.find(x=>x.id===id)||{};
 function stActs(r){
-  const flip='حوّلها '+(r.method===BANK?'كاش':'تحويل');
-  if(r.status===OPEN)return B('due',r.id,'استحقاق','pri')+B('ret',r.id,'مرتجع')+B('meth',r.id,flip)+(isAdmin()?B('edit',r.id,'تعديل')+B('del',r.id,'إلغاء','red'):'');
-  if(r.status===DUE)return (r.xfer?'':B('undue',r.id,'إلغاء الاستحقاق')+B('meth',r.id,flip))+B('ret',r.id,'مرتجع')+(isAdmin()&&!r.xfer?B('edit',r.id,'تعديل')+B('del',r.id,'إلغاء','red'):'');
+  const flip='غيّر الطريقة لـ '+(r.method===BANK?'كاش':'تحويل');
+  if(r.status===OPEN)return B('due',r.id,'استحقاق','pri')+B('ret',r.id,'مرتجع')+B('meth',r.id,flip)+(isAdmin()?B('edit',r.id,'تعديل')+B('del',r.id,'الغي الفاتورة','red'):'');
+  if(r.status===DUE)return (r.xfer?'':B('undue',r.id,'إلغاء الاستحقاق')+B('meth',r.id,flip))+B('ret',r.id,'مرتجع')+(isAdmin()&&!r.xfer?B('edit',r.id,'تعديل')+B('del',r.id,'الغي الفاتورة','red'):'');
   if(r.status===PAID&&isAdmin())return B('unpay',r.id,'إلغاء السداد','red');
   return '';
 }
@@ -384,7 +414,7 @@ async function retDlg(r){
   const f=item?[{k:'q',label:'الكمية المرتجعة (من '+num(r.qty)+')',type:'number'}].concat(Number(r.bonus)?[{k:'b',label:'البونص المرتجع (من '+num(r.bonus)+')',type:'number',value:'0'}]:[]).concat([{k:'doc',label:'رقم إذن المرتجع من Eplus'}]):
     [{k:'nv',label:'صافي المرتجع (سعر الشراء)',type:'number'},{k:'q',label:'قيمته بسعر البيع (اختياري)',type:'number',value:'0'},{k:'doc',label:'رقم إذن المرتجع من Eplus'}];
   const o=await ask('مرتجع · '+r.inv+' · '+r.item,f,'سجل المرتجع');if(!o)return;
-  try{const x=await act('api_return',{p_id:r.id,p_qty:Number(o.q||0),p_doc:o.doc,p_ret_bonus:Number(o.b||0),p_net_val:o.nv?Number(o.nv):null});
+  try{const x=await act('api_return',{p_id:r.id,p_qty:Number(o.q||0),p_doc:digits(o.doc),p_ret_bonus:Number(o.b||0),p_net_val:o.nv?Number(o.nv):null});
     toast('اتسجل المرتجع بقيمة '+money(x.val)+(x.full?' (مرتجع بالكامل)':''),'ok');refresh()}catch(e){}
 }
 const itemsDatalist=()=>`<datalist id="itemsDL">${S.items.slice(0,800).map(i=>`<option value="${esc(i.name)}">${esc(i.code)}</option>`).join('')}</datalist>`;
@@ -394,9 +424,9 @@ async function editDlg(r){
     ...(it?[{k:'code',label:'كود الصنف',value:r.code||''},{k:'item',label:'الصنف',value:r.item,list:'itemsDL'}]:[]),
     {k:'price',label:'سعر البيع',type:'number',value:r.price},
     ...(it?[{k:'qty',label:'الكمية',type:'number',value:r.qty},{k:'bonus',label:'بونص',type:'number',value:r.bonus}]:[]),
-    {k:'disc',label:'الخصم %',type:'number',value:Number(r.extra)?'':r.disc,ph:Number(r.extra)?'اكتب الخصم الأساسي':''},{k:'extra',label:'خصم إضافي (ج)',type:'number',value:Number(r.extra)||''},
+    {k:'disc',label:'الخصم %',type:'number',value:Number(r.extra)?'':r.disc,ph:Number(r.extra)?'فاضي = الخصم الأساسي زي ما هو':''},{k:'extra',label:'خصم إضافي (ج)',type:'number',value:Number(r.extra)||''},
     {k:'method',label:'طريقة السداد',type:'select',opts:[CASH,BANK],value:r.method},{k:'reason',label:'سبب التعديل (لازم)'}],'احفظ التعديل',{html:it?itemsDatalist():''});
-  if(!o)return;const reason=o.reason;delete o.reason;if(!it){o.item='';o.code='';o.qty='1';o.bonus='0'}
+  if(!o)return;const reason=o.reason;delete o.reason;o.inv=digits(o.inv);if(it)o.code=digits(o.code);if(!it){o.item='';o.code='';o.qty='1';o.bonus='0'}
   if(it&&S.codeMap[o.code]&&o.item!==S.codeMap[o.code]&&await sure('الكود '+o.code+' اسمه في Eplus: '+S.codeMap[o.code]+'. تستخدم اسم Eplus؟','أيوه، اسم Eplus'))o.item=S.codeMap[o.code];
   try{await act('api_adm_edit',{p_id:r.id,o,p_reason:reason},'اتحفظ التعديل');refresh()}catch(e){}
 }
@@ -421,12 +451,12 @@ async function home(){
   const [h,ov]=await Promise.all([call('api_home'),call('api_overview'),loadMeta()]);
   const v=$('view');
   v.innerHTML=`<h2>أهلاً ${esc(S.me.name)}</h2>`+
-    (isAdmin()&&S.meta.err>0?`<div class="banner bad"><b>${S.meta.err} محاولة غلط جديدة</b> (مرتجع أو سداد على فاتورة مسددة، أو رقم تحويل مكرر). تفاصيلها في السجل.<button class="btn sm" data-go="log">افتح السجل</button><button class="btn sm" id="errSeen">تم الاطلاع</button></div>`:'')+
-    (S.meta.nocode>0?`<div class="banner warn">فيه ${S.meta.nocode} صنف من غير كود. اكتبوا الكود عشان مقترح السداد يشتغل صح.<button class="btn sm" data-go="nocode">أكواد ناقصة</button></div>`:'')+
+    (isAdmin()&&S.meta.err>0?`<div class="banner bad"><b>${num(S.meta.err)} محاولة غلط جديدة</b> (مرتجع أو سداد على فاتورة مسددة، أو رقم تحويل مكرر). تفاصيلها في السجل.<button class="btn sm" data-go="log">افتح السجل</button><button class="btn sm" id="errSeen">تم الاطلاع</button></div>`:'')+
+    (S.meta.nocode>0?`<div class="banner warn">فيه ${num(S.meta.nocode)} صنف من غير كود. اكتبوا الكود عشان مقترح السداد يشتغل صح.<button class="btn sm" data-go="nocode">أكواد ناقصة</button></div>`:'')+
     `<div class="tiles">
-      <button class="tile" data-go="open"><small>تحت البيع (${h.nOpen})</small><strong>${money(h.open)}</strong></button>
-      <button class="tile" data-go="bank"><small>مستحق تحويل (${h.nBank})</small><strong>${money(h.bank)}</strong>${h.nX?`<em>اتحول ومستني اتسددت: ${h.nX} · ${money(h.xBank)}</em>`:''}</button>
-      <button class="tile" data-go="cash"><small>مستحق كاش (${h.nCash})</small><strong>${money(h.cash)}</strong></button>
+      <button class="tile" data-go="open"><small>تحت البيع (${num(h.nOpen)})</small><strong>${money(h.open)}</strong></button>
+      <button class="tile" data-go="bank"><small>مستحق تحويل (${num(h.nBank)})</small><strong>${money(h.bank)}</strong>${h.nX?`<em>اتحول ومستني اتسددت: ${num(h.nX)} · ${money(h.xBank)}</em>`:''}</button>
+      <button class="tile" data-go="cash"><small>مستحق كاش (${num(h.nCash)})</small><strong>${money(h.cash)}</strong></button>
       <div class="tile" style="cursor:default"><small>مسدد</small><strong>${money(h.paid)}</strong></div>
     </div>
     <div class="bar"><b style="font-size:18px">نظرة عامة على المكاتب</b><input class="grow" id="ovq" placeholder="دوّر على مكتب"></div>
@@ -531,8 +561,8 @@ async function vAdd(){
     try{const w=await call('api_item_check',{p_code:F('code').value,p_name:F('item').value,p_office:F('office').value});
       F('warn').innerHTML=(w||[]).map(x=>`<div class="banner warn" style="margin:0 0 6px">${esc(x)}</div>`).join('')}catch(e){}
   },350)};
-  const lineObj=()=>({office:F('office').value,type:F('type').value,date:F('date').value,method:F('method').value,inv:F('inv').value.trim(),
-    code:isItem()?F('code').value.trim():'',item:isItem()?F('item').value.trim():'',price:F('price').value,qty:String(Q()),
+  const lineObj=()=>({office:F('office').value,type:F('type').value,date:F('date').value,method:F('method').value,inv:digits(F('inv').value),
+    code:isItem()?digits(F('code').value):'',item:isItem()?F('item').value.trim():'',price:F('price').value,qty:String(Q()),
     bonus:isItem()?F('bonus').value:'',disc:String(exactDisc()),extra:String(extraAmt()||''),note:F('note').value.trim(),net:netOf()});
   const validate=async o=>{
     if(!o.office)throw new Error('اختار اسم المكتب الأول');
@@ -547,7 +577,8 @@ async function vAdd(){
     return true;
   };
   const clearCur=()=>{['inv','code','item','price','qty','bonus','disc','buy','extra','note'].forEach(k=>F(k).value='');lastEd='disc';F('ep').innerHTML='';F('warn').innerHTML=''};
-  F('addLine').onclick=async()=>{try{const o=lineObj();if(!await validate(o))return;S.pend.push(o);clearCur();sync();F('inv').focus();toast('الصنف اتضاف للجدول')}catch(e){toast(e.message,'bad')}};
+  F('addLine').onclick=async()=>{const b=F('addLine');if(b.disabled)return;b.disabled=true;
+    try{const o=lineObj();if(!await validate(o))return;S.pend.push(o);clearCur();sync();F('inv').focus();toast('الصنف اتضاف للجدول')}catch(e){toast(e.message,'bad')}finally{b.disabled=false}};
   F('clear').onclick=async()=>{if(!await sure('تمسح كل اللي مكتوب؟','امسح',true))return;S.pend=[];clearCur();sync()};
   const phDraw=()=>{F('phs').textContent=S.imgIds.length?S.imgIds.length+' صورة اترفعت ومحفوظة':'';F('phx').hidden=!S.imgIds.length};
   F('ph').onclick=async()=>{
@@ -562,35 +593,43 @@ async function vAdd(){
     let l;try{l=await call('api_pool_list')}catch(e){box.innerHTML='';return toast(e.message,'bad')}
     if(!l.length){box.innerHTML='<div class="mut" style="grid-column:1/-1">مفيش صور مرفوعة باسمك في آخر ساعتين</div>';return}
     box.innerHTML=l.map(p=>`<button type="button" class="pimg${S.imgIds.includes(p.id)?' on':''}" data-id="${esc(p.id)}"><span class="ld">بتحمّل...</span><small>${esc(p.at)}${isAdmin()?' · '+esc(p.by):''}</small><span class="pz" data-z="1">كبّر الصورة</span></button>`).join('');
-    l.forEach(async p=>{const el=box.querySelector(`[data-id="${p.id}"] .ld`);if(!el)return;
-      try{const x=await bridge('get',{id:p.id});el.outerHTML=x.img?`<img src="${x.img}" alt="">`:'<span class="badc">مش موجودة</span>'}catch(e){el.textContent=e.message}});
+    l.forEach(async p=>{const el=box.querySelector(`[data-id="${CSS.escape(String(p.id))}"] .ld`);if(!el)return;
+      try{const x=await bridge('get',{id:p.id});el.outerHTML=jpg(x.img)?`<img src="${esc(jpg(x.img))}" alt="">`:'<span class="badc">مش موجودة</span>'}catch(e){el.textContent=e.message}});
   };
   F('pool').onclick=poolShow;
-  F('poolL').onclick=e=>{const b=e.target.closest('.pimg');if(!b)return;if(e.target.closest('[data-z]')){const im=b.querySelector('img');if(!im)return toast('الصورة لسه بتحمّل','bad');const d=document.createElement('dialog');d.className='pzd';d.innerHTML=`<img src="${im.src}" alt=""><div class="bar" style="justify-content:center;margin:8px 0 0"><button class="btn pri" type="button">${b.classList.contains('on')?'شيل الاختيار':'اختار الصورة دي'}</button><button class="btn" type="button">رجوع</button></div>`;document.body.appendChild(d);const [ch,bk]=d.querySelectorAll('button');ch.onclick=()=>{d.close();b.click()};bk.onclick=()=>d.close();d.onclick=ev=>{if(ev.target===d)d.close()};d.onclose=()=>d.remove();d.showModal();return}const id=b.dataset.id,i=S.imgIds.indexOf(id);
+  F('poolL').onclick=e=>{const b=e.target.closest('.pimg');if(!b)return;if(e.target.closest('[data-z]')){const im=b.querySelector('img');if(!im)return toast('الصورة لسه بتحمّل','bad');const d=document.createElement('dialog');d.className='pzd';d.innerHTML=`<img src="${esc(jpg(im.src))}" alt=""><div class="bar" style="justify-content:center;margin:8px 0 0"><button class="btn pri" type="button">${b.classList.contains('on')?'شيل الاختيار':'اختار الصورة دي'}</button><button class="btn" type="button">رجوع</button></div>`;document.body.appendChild(d);const [ch,bk]=d.querySelectorAll('button');ch.onclick=()=>{d.close();b.click()};bk.onclick=()=>d.close();d.onclick=ev=>{if(ev.target===d)d.close()};d.onclose=()=>d.remove();d.showModal();return}const id=b.dataset.id,i=S.imgIds.indexOf(id);
     if(i>=0)S.imgIds.splice(i,1);else{if(S.imgIds.length>=10)return toast('لحد 10 صور للفاتورة','bad');S.imgIds.push(id)}
     b.classList.toggle('on',i<0);sync();phDraw()};
   const linkPhotos=async(saved)=>{
     if(!saved.length||!S.imgIds.length)return;
     const name=photoName(saved[0].office,saved.map(s=>s.inv),saved[0].date.split('-').reverse().join('-'));
     let bad=0;for(const id of S.imgIds){
-      await call('api_pool_take',{p_file:id}).catch(()=>{});
+      await call('api_pool_take',{p_file:id},true).catch(()=>{});
       await bridge('rename',{id,name}).catch(()=>{});
-      try{await call('api_photo_add',{p_lines:saved.map(s=>s.id),p_file:id})}catch(e){bad++;call('api_pool_add',{p_file:id}).catch(()=>{})}}
+      try{await call('api_photo_add',{p_lines:saved.map(s=>s.id),p_file:id},true)}catch(e){bad++;call('api_pool_add',{p_file:id},true).catch(()=>{})}}
     if(bad)toast(bad+' صورة ما اتربطتش. ضيفها من الكارت بـ"أضف صورة"','bad');
   };
   F('save').onclick=async()=>{
     const btn=F('save');const saved=[];
+    if(S.saving)return;S.saving=true;btn.disabled=true;/* before any await: a double tap can't save twice */
     try{
       const list=[...S.pend];let cur=null;
       if(curFilled()||!list.length){cur=lineObj();if(!await validate(cur))return;list.push(cur)}
       if(PHOTO_UPLOAD&&!S.imgIds.length)throw new Error('صورة الفاتورة مطلوبة');
-      btn.disabled=true;const done=[];
-      for(const o of list){const x=await call('api_add',{o});saved.push({id:x.id,inv:o.inv,office:o.office,date:o.date});done.push(x.id+(x.warns&&x.warns.length?' (فيه تنبيه)':''));
+      const done=[];
+      for(const o of list){const x=await call('api_add',{o},true);saved.push({id:x.id,inv:o.inv,office:o.office,date:o.date});done.push(x.id+(x.warns&&x.warns.length?' (فيه تنبيه)':''));
         if(o===cur)clearCur();else S.pend.splice(S.pend.indexOf(o),1);sync()}
       await linkPhotos(saved);
       sessionStorage.removeItem(DKEY());S.pend=[];S.imgIds=[];sync();phDraw();
       toast('اتحفظ '+done.length+' سطر: '+done.join('، '),'ok');
-    }catch(e){toast(e.message,'bad');if(saved.length){await linkPhotos(saved);S.imgIds=[]}sync();phDraw()}finally{btn.disabled=false}
+    }catch(e){
+      if(saved.length){
+        /* some lines saved, the rest not: link the photos to the saved ones and KEEP them for the rest */
+        await linkPhotos(saved);
+        toast('اتحفظ '+saved.length+' سطر بس ('+saved.map(s=>s.inv).join('، ')+'). الباقي ما اتحفظش: '+e.message+'. الصور لسه مختارة للباقي، صلّح وادوس حفظ تاني','bad');
+      }else toast(e.message,'bad');
+      sync();phDraw()}
+    finally{S.saving=false;btn.disabled=false}
   };
   phDraw();
   sync();if(F('code').value)checkItem();
@@ -639,7 +678,7 @@ async function vDue(method){
   const acts=r=>{let a='';
     if(bank&&!r.xfer&&isAdmin())a+=B('xfer',r.id,'تم التحويل','ok');
     a+=bank&&!r.xfer?B('pay1',r.id,'اتسددت (بعد التحويل)','',true):B('pay1',r.id,'اتسددت','pri');
-    if(!r.xfer)a+=B('undue',r.id,'إلغاء الاستحقاق')+B('meth',r.id,'حوّلها '+(bank?'كاش':'تحويل بنكي'));
+    if(!r.xfer)a+=B('undue',r.id,'إلغاء الاستحقاق')+B('meth',r.id,'غيّر الطريقة لـ '+(bank?'كاش':'تحويل'));
     return a};
   const draw=()=>{
     const q=$('dq').value,o=$('do').value,x=$('dx')?$('dx').value:'';LS.set('due'+(bank?'b':'c'),{office:o,x});
@@ -670,8 +709,8 @@ async function payDlg(l){
   const html=`<div class="sum"><span>${l.length} فاتورة · ${esc(payGrp(l[0].office))}</span><span>${money(sum)}</span></div><div class="mut" style="font-size:14px">مسلسل: ${l.map(r=>esc(r.inv)).join('، ')}</div>`;
   const o=await ask(bank?'سداد بتحويل بنكي':'سداد كاش',bank?[{k:'ref',label:'رقم التحويل أو آخر 6 أرقام من مرجع InstaPay',ph:'أرقام بس'}]:[{k:'dr',label:'مين كان على الدرج؟',type:'pick',opts:S.meta.drawers,value:''}],'اتسددت',{html});
   if(!o)return;
-  try{const x=await act('api_pay',bank?{p_ids:l.map(r=>r.id),p_method:BANK,p_ref:o.ref}:{p_ids:l.map(r=>r.id),p_method:CASH,p_drawer:o.dr});
-    toast('اتسدد '+x.n+' فاتورة بإجمالي '+money(sum),'ok');S.sel={};refresh()}catch(e){}
+  try{const x=await act('api_pay',bank?{p_ids:l.map(r=>r.id),p_method:BANK,p_ref:digits(o.ref),p_expected:Math.round(sum)}:{p_ids:l.map(r=>r.id),p_method:CASH,p_drawer:o.dr,p_expected:Math.round(sum)});
+    toast('اتسدد '+x.n+' فاتورة بإجمالي '+money(x.total??sum),'ok');S.sel={};refresh()}catch(e){if(/المبلغ اتغير/.test(e.message)){S.sel={};refresh()}}
 }
 
 /* ---------- مقترح للسداد ---------- */
@@ -681,7 +720,7 @@ async function vSug(){
 }
 const BAL_ST={waiting:['warn','مستني Eplus يبدأ'],running:['warn','Eplus بيقرا الأرصدة دلوقتي'],done:['ok','الأرصدة اتطابقت'],eplus_closed:['bad','Eplus مقفول، مااتعملش حاجة. جرّب تاني لما يتفتح'],failed:['bad','المطابقة ماكملتش']};
 function balBox(){const b=S.balReq||{},s=BAL_ST[b.status],busy=b.status==='waiting'||b.status==='running';
-  return `<div class="banner ${s?s[0]:'info'}" id="balbox"><div class="grow" style="flex:1">${s?`<b>${s[1]}</b> · طلبها ${esc(b.by||'')} ${esc(b.at||'')}${b.status==='done'?` · اتحدّث ${b.updated??b.n} صنف ${esc(b.done||'')}`:` · ${b.n} صنف`}${b.note?' · '+esc(b.note):''}<br>`:''}<small>آخر رصيد Eplus: ${esc(b.last_balance||'مفيش')}</small></div>
+  return `<div class="banner ${s?s[0]:'info'}" id="balbox"><div class="grow" style="flex:1">${s?`<b>${s[1]}</b> · طلبها ${esc(b.by||'')} ${esc(b.at||'')}${b.status==='done'?` · اتحدّث ${num(b.updated??b.n)} صنف ${esc(b.done||'')}`:` · ${num(b.n)} صنف`}${b.note?' · '+esc(b.note):''}<br>`:''}<small>آخر رصيد Eplus: ${esc(b.last_balance||'مفيش')}</small></div>
   <button class="btn ${busy?'':'pri'}" id="balgo"${busy?' disabled':''}>${busy?'المطابقة شغالة...':'طابق الأرصدة من Eplus'}</button></div>`}
 let balT=null;
 function balWatch(){clearTimeout(balT);const b=S.balReq||{};if(S.tab!=='sug'||!(b.status==='waiting'||b.status==='running'))return;
@@ -694,8 +733,8 @@ function sugDraw(){
   const d=S.sugInfo,st=S.sugSt||{office:'',sort:'office'};
   const by={};S.rows.forEach(r=>{by[r.office]=by[r.office]||{n:0,s:0};by[r.office].n++;by[r.office].s+=Number(r.net)});
   $('view').innerHTML=`<h2>مقترح للسداد</h2>${isAdmin()?balBox():''}
-  <div class="banner info">الفواتير دي اتباعت كلها على حسب رصيد Eplus (الأقدم بيتباع الأول). "اتباعت" بتنقلها لصفحة السداد.${d.noBal?` · ${d.noBal} صنف من غير رصيد Eplus`:''}</div>
-  <div class="bar"><select id="so"><option value="">كل المكاتب (${S.rows.length} · ${money(S.rows.reduce((a,r)=>a+Number(r.net),0))})</option>${Object.entries(by).sort((a,b)=>b[1].s-a[1].s).map(([o,x])=>`<option value="${esc(o)}"${o===st.office?' selected':''}>${esc(o)} (${x.n} · ${money(x.s)})</option>`).join('')}</select>
+  <div class="banner info">الفواتير دي اتباعت كلها على حسب رصيد Eplus (الأقدم بيتباع الأول). "اتباعت" بتنقلها لصفحة السداد.${d.noBal?` · ${num(d.noBal)} صنف من غير رصيد Eplus`:''}</div>
+  <div class="bar"><select id="so"><option value="">كل المكاتب (${S.rows.length} · ${money(S.rows.reduce((a,r)=>a+Number(r.net),0))})</option>${Object.entries(by).sort((a,b)=>b[1].s-a[1].s).map(([o,x])=>`<option value="${esc(o)}"${o===st.office?' selected':''}>${esc(o)} (${num(x.n)} · ${money(x.s)})</option>`).join('')}</select>
   <select id="ss"><option value="office">حسب المكتب</option><option value="old">الأقدم الأول</option><option value="new">الأحدث الأول</option><option value="amt">الأكبر قيمة</option></select></div><div id="sl"></div>`;
   $('ss').value=st.sort;
   const c=r=>`<div class="card"><div class="ctop"><span class="badge">مسلسل Eplus ${esc(r.inv)}</span></div><div class="cof"><b>${esc(r.office)}</b><span>${esc(r.date)}</span></div>
@@ -727,7 +766,7 @@ async function vOffices(){
   const ov=await call('api_overview');
   $('view').innerHTML=`<h2>المكاتب</h2><div class="bar"><input class="grow" id="fq" placeholder="دوّر على مكتب أو كود"><button class="btn pri" id="fnew">+ مكتب جديد</button></div><div class="mut" style="margin-bottom:8px">تغيير طريقة السداد هنا بيأثر على الفواتير الجديدة بس.</div><div id="fl"></div>`;
   const draw=()=>{const q=$('fq').value;$('fl').innerHTML=ov.filter(o=>hit(o.office+' '+(o.code||''),q)).sort((a,b)=>a.office.localeCompare(b.office,'ar')).map(o=>`<div class="card"><div class="cbot" style="margin:0;align-items:center">
-     <div><div class="item" style="margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(o.office)}<span class="badge" style="font-size:15px">كود Eplus ${esc(o.code||'-')}</span>${o.only?'<span class="chip due">تحويل فقط</span>':''}</div>${isAdmin()&&o.left!=null?`<div class="fig">الباقي ${money(o.left)} (${o.n} سطر)</div>`:''}</div>
+     <div><div class="item" style="margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(o.office)}<span class="badge" style="font-size:15px">كود Eplus ${esc(o.code||'-')}</span>${o.only?'<span class="chip due">تحويل فقط</span>':''}</div>${isAdmin()&&o.left!=null?`<div class="fig">الباقي ${money(o.left)} (${num(o.n)} سطر)</div>`:''}</div>
      <div style="display:flex;gap:10px;flex-wrap:wrap">
      <label class="mut" style="display:flex;gap:6px;align-items:center">نوع الفواتير${isAdmin()?`<select data-ot="${esc(o.office)}" style="width:auto">${OTYPES.map(t=>`<option${t===(o.type||ANYT)?' selected':''}>${t}</option>`).join('')}</select>`:`<b style="color:var(--ink)">${esc(o.type||ANYT)}</b>`}</label>
      <label class="mut" style="display:flex;gap:6px;align-items:center">طريقة السداد<select data-om="${esc(o.office)}" style="width:auto">${[CASH,BANK].map(m=>`<option${m===o.method?' selected':''}>${m}</option>`).join('')}</select></label></div></div></div>`).join('')||'<div class="empty">مفيش</div>'};
@@ -745,10 +784,10 @@ async function vOffices(){
 async function vNocode(){
   const l=await call('api_nocode');
   $('view').innerHTML=`<h2>أكواد ناقصة</h2><div class="banner info">اكتب كود Eplus لكل صنف. الكود بيتكتب على كل السطور بتاعته مرة واحدة، والاسم بيبقى زي Eplus.</div>`+
-    (l.map((x,i)=>`<div class="card"><div class="ctop">${esc(x.office)} · ${x.n} سطر</div><div class="item">${esc(x.item)}</div>
+    (l.map((x,i)=>`<div class="card"><div class="ctop">${esc(x.office)} · ${num(x.n)} سطر</div><div class="item">${esc(x.item)}</div>
       <div class="bar" style="margin:6px 0 0"><input data-ci="${i}" inputmode="numeric" placeholder="كود الصنف" style="max-width:200px"><button class="btn pri" data-cs="${i}">احفظ الكود</button></div></div>`).join('')||'<div class="empty">كل الأصناف ليها كود</div>');
   $('view').onclick=async e=>{const i=e.target.dataset.cs;if(i===undefined)return;const x=l[+i],c=$('view').querySelector(`[data-ci="${i}"]`).value;
-    try{const r=await act('api_set_code',{p_office:x.office,p_item:x.item,p_code:c});toast('اتكتب الكود على '+r.n+' سطر · '+r.name,'ok');(r.warns||[]).forEach(w=>toast(w,'bad'));await loadMeta();go(S.meta.nocode>0?'nocode':'home')}catch(err){}};
+    try{const r=await act('api_set_code',{p_office:x.office,p_item:x.item,p_code:digits(c)});toast('اتكتب الكود على '+r.n+' سطر · '+r.name,'ok');(r.warns||[]).forEach(w=>toast(w,'bad'));await loadMeta();go(S.meta.nocode>0?'nocode':'home')}catch(err){}};
 }
 
 /* ---------- أرصدة الأصناف (admin) ---------- */
@@ -782,8 +821,14 @@ async function vStock(){
     <div class="panel"><div class="fgrid"><label class="full">الصق من Eplus أو Excel: كل سطر = الكود، الاسم، الرصيد (Tab أو فاصلة)<textarea id="st" dir="auto"></textarea></label>
     <label>تاريخ الرصيد<input type="date" id="sd" value="${todayISO()}"></label></div><div class="bar" style="margin-top:10px"><button class="btn pri" id="ss">احفظ الرصيد</button></div></div>`;
   $('ss').onclick=async()=>{
-    const rows=$('st').value.split(/\r?\n/).map(x=>x.split(/\t|;|,(?=[^,]*$)/)).filter(p=>p.length>=2).map(p=>p.length===2?{code:p[0].trim(),name:'',balance:p[1].trim()}:{code:p[0].trim(),name:p.slice(1,-1).join(' ').trim(),balance:p[p.length-1].trim()});
+    /* Tab lines (Excel/Eplus) split on Tab only, so 1,250 stays 1250; else ; ; else the last comma */
+    const cut=x=>x.includes('\t')?x.split('\t'):x.includes(';')?x.split(';'):x.split(/,(?=[^,]*$)/);
+    const rows=$('st').value.split(/\r?\n/).filter(x=>x.trim()).map(cut).filter(p=>p.length>=2)
+      .map(p=>({code:digits(p[0]),name:p.length===2?'':p.slice(1,-1).join(' ').trim(),balance:digits(p[p.length-1]).replace(/,/g,'')}));
     if(!rows.length)return toast('الصق الأصناف الأول','bad');
+    const bad=rows.filter(r=>!/^\d{1,8}$/.test(r.code)||!/^-?\d+(\.\d+)?$/.test(r.balance)).length;
+    const pv=rows.slice(0,5).map(r=>`<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.balance)}</td></tr>`).join('');
+    if(!await ask('راجع قبل الحفظ',[],'احفظ '+rows.length+' صنف',{html:`<div>${rows.length} صنف${bad?` · <b class="badc">${bad} سطر شكله غلط</b>`:''}. أول ${Math.min(5,rows.length)}:</div><table class="tbl"><tr><th>الكود</th><th>الاسم</th><th>الرصيد</th></tr>${pv}</table>`}))return;
     try{const r=await act('api_stock_set',{p_rows:rows,p_date:$('sd').value});toast('اتحفظ '+r.saved+' صنف · اتعدل اسم '+r.renamed+' سطر','ok');await loadMeta();vStock()}catch(e){}};
 }
 
