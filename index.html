@@ -676,12 +676,24 @@ async function payDlg(l){
 
 /* ---------- مقترح للسداد ---------- */
 async function vSug(){
-  const d=await call('api_suggest');S.rows=d.rows.map(r=>({...r,type:'تصريف',status:OPEN}));S.sugInfo=d;sugDraw();
+  const d=await call('api_suggest');S.rows=d.rows.map(r=>({...r,type:'تصريف',status:OPEN}));S.sugInfo=d;
+  try{S.balReq=await call('api_balance_status')}catch(e){S.balReq=null}sugDraw();balWatch();
 }
+const BAL_ST={waiting:['warn','مستني Eplus يبدأ'],running:['warn','Eplus بيقرا الأرصدة دلوقتي'],done:['ok','الأرصدة اتطابقت'],eplus_closed:['bad','Eplus مقفول، مااتعملش حاجة. جرّب تاني لما يتفتح'],failed:['bad','المطابقة ماكملتش']};
+function balBox(){const b=S.balReq||{},s=BAL_ST[b.status],busy=b.status==='waiting'||b.status==='running';
+  return `<div class="banner ${s?s[0]:'info'}" id="balbox"><div class="grow" style="flex:1">${s?`<b>${s[1]}</b> · طلبها ${esc(b.by||'')} ${esc(b.at||'')}${b.status==='done'?` · اتحدّث ${b.updated??b.n} صنف ${esc(b.done||'')}`:` · ${b.n} صنف`}${b.note?' · '+esc(b.note):''}<br>`:''}<small>آخر رصيد Eplus: ${esc(b.last_balance||'مفيش')}</small></div>
+  <button class="btn ${busy?'':'pri'}" id="balgo"${busy?' disabled':''}>${busy?'المطابقة شغالة...':'طابق الأرصدة من Eplus'}</button></div>`}
+let balT=null;
+function balWatch(){clearTimeout(balT);const b=S.balReq||{};if(S.tab!=='sug'||!(b.status==='waiting'||b.status==='running'))return;
+  balT=setTimeout(async()=>{if(S.tab!=='sug')return;const was=b.status;try{S.balReq=await call('api_balance_status')}catch(e){}
+    if(S.balReq&&S.balReq.status==='done'&&was!=='done'){toast('الأرصدة اتطابقت، المقترح اتحدّث','ok');return vSug()}
+    const x=$('balbox');if(x){x.outerHTML=balBox();balBind()}balWatch()},20000)}
+function balBind(){const g=$('balgo');if(g)g.onclick=async()=>{g.disabled=true;try{S.balReq=await act('api_balance_request',{},'اتبعت لـ Eplus. هتتحدّث لوحدها لما تخلص')}catch(e){}
+  const x=$('balbox');if(x){x.outerHTML=balBox();balBind()}balWatch()}}
 function sugDraw(){
   const d=S.sugInfo,st=S.sugSt||{office:'',sort:'office'};
   const by={};S.rows.forEach(r=>{by[r.office]=by[r.office]||{n:0,s:0};by[r.office].n++;by[r.office].s+=Number(r.net)});
-  $('view').innerHTML=`<h2>مقترح للسداد</h2>
+  $('view').innerHTML=`<h2>مقترح للسداد</h2>${balBox()}
   <div class="banner info">الفواتير دي اتباعت كلها على حسب رصيد Eplus (الأقدم بيتباع الأول). "اتباعت" بتنقلها لصفحة السداد.${d.noBal?` · ${d.noBal} صنف من غير رصيد Eplus`:''}</div>
   <div class="bar"><select id="so"><option value="">كل المكاتب (${S.rows.length} · ${money(S.rows.reduce((a,r)=>a+Number(r.net),0))})</option>${Object.entries(by).sort((a,b)=>b[1].s-a[1].s).map(([o,x])=>`<option value="${esc(o)}"${o===st.office?' selected':''}>${esc(o)} (${x.n} · ${money(x.s)})</option>`).join('')}</select>
   <select id="ss"><option value="office">حسب المكتب</option><option value="old">الأقدم الأول</option><option value="new">الأحدث الأول</option><option value="amt">الأكبر قيمة</option></select></div><div id="sl"></div>`;
@@ -692,7 +704,7 @@ function sugDraw(){
   const draw=()=>{const o=$('so').value,s=$('ss').value;S.sugSt={office:o,sort:s};let l=S.rows.filter(r=>!o||r.office===o);
     if(s==='office'){$('sl').innerHTML=groups(l,c);return}
     l=[...l].sort((a,b)=>s==='old'?dKey(a.date)-dKey(b.date):s==='new'?dKey(b.date)-dKey(a.date):b.net-a.net);$('sl').innerHTML=l.map(c).join('')||'<div class="empty">مفيش</div>'};
-  $('so').onchange=draw;$('ss').onchange=draw;draw();
+  $('so').onchange=draw;$('ss').onchange=draw;draw();balBind();
 }
 
 /* ---------- بحث ---------- */
