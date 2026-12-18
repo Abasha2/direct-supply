@@ -222,12 +222,12 @@ const NAV=[
 const allowed=t=>!t[2]||(t[2]==='admin'?isAdmin():t[2]==='sug'?!!S.meta.sug:t[2]==='nocode'?S.meta.nocode>0:true);
 function nav(){
   $('side').innerHTML=NAV.filter(t=>t[0]==='-'?isAdmin():allowed(t)).map(t=>t[0]==='-'?'<hr>':`<button data-t="${t[0]}"${t[0]===S.tab?' class="on"':''}>${t[1]}${t[0]==='nocode'?`<span class="cnt">${S.meta.nocode}</span>`:''}</button>`).join('');
-  const bt=[['home','الرئيسية','⌂'],['add','جديدة','+'],['open','تحت البيع','◷'],['bank','سداد','⇄'],['more','المزيد','⋯']];
+  const bt=[['home','الرئيسية','⌂'],['snap','صوّر','◉'],['add','جديدة','+'],['open','تحت البيع','◷'],['bank','سداد','⇄'],['more','المزيد','⋯']];
   const main=['home','add','open','bank','cash'];
   $('bottom').innerHTML=bt.map(t=>`<button data-t="${t[0]}"${(t[0]===S.tab||(t[0]==='bank'&&S.tab==='cash')||(t[0]==='more'&&!main.includes(S.tab)))?' class="on"':''}><span class="ic">${t[2]}</span>${t[1]}</button>`).join('');
 }
 document.addEventListener('click',e=>{const b=e.target.closest('#side button[data-t],#bottom button[data-t],[data-go]');if(!b)return;const t=b.dataset.t||b.dataset.go;
-  if(t==='more'){moreSheet();return}go(t)});
+  if(t==='more'){moreSheet();return}if(t==='snap'){snapUpload();return}go(t)});
 function moreSheet(){
   const d=$('dlg');d.innerHTML=`<div class="dlg"><h3>كل الصفحات</h3><div class="more">${NAV.filter(t=>t[0]!=='-'&&allowed(t)).map(t=>`<button data-m="${t[0]}"${t[0]===S.tab?' class="on"':''}>${t[1]}</button>`).join('')}</div><button class="btn" id="mclose">رجوع</button></div>`;
   d.querySelector('.more').onclick=e=>{const b=e.target.closest('[data-m]');if(b){d.close();go(b.dataset.m)}};$('mclose').onclick=()=>d.close();d.onclose=null;d.showModal();
@@ -277,6 +277,14 @@ function shrink(file){return new Promise((res,rej)=>{const fr=new FileReader();f
   fr.onload=()=>{const im=new Image();im.onerror=()=>rej(new Error('الصورة مش مقروءة'));im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height));
     const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',0.8))};im.src=fr.result};
   fr.readAsDataURL(file)})}
+async function snapUpload(){
+  if(!PHOTO_UPLOAD)return;
+  const fs=await new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.multiple=true;if(matchMedia('(max-width:860px)').matches)i.capture='environment';i.onchange=()=>res([...i.files]);i.click()});
+  if(!fs.length)return;if(fs.length>10)return toast('لحد 10 صور مرة واحدة','bad');
+  toast('بيرفع '+fs.length+' صورة...');let ok=0;
+  for(const f of fs){try{const x=await bridge('put',{data:await shrink(f),name:'جديدة - '+S.me.user+' - '+Date.now()});await call('api_pool_add',{p_file:x.id});ok++}catch(e){toast(e.message,'bad')}}
+  if(ok)toast(ok+' صورة اترفعت باسمك. من الكمبيوتر: فاتورة جديدة ← "اختار من صورك اللي رفعتها" (بتفضل ساعتين).','ok');
+}
 function pickFiles(){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.multiple=true;i.onchange=()=>res([...i.files]);i.click()})}
 const photoName=(office,invs,date)=>office+' - مسلسل '+invs.join('، ')+' - '+String(date).replace(/\//g,'-');
 async function addPhotos(r){
@@ -366,7 +374,7 @@ async function teamHome(){
   $('view').innerHTML=`<h2>أهلاً ${esc(S.me.name)}</h2>
     <div class="grp"><span>المطلوب منك</span><span>${tasks.length||''}</span></div>`+
     (tasks.map(t=>`<button class="tile" data-go="${t[0]}" style="display:block;width:100%;margin-bottom:10px"><strong style="font-size:19px">${t[1]}</strong><small>${t[2]}</small></button>`).join('')||'<div class="empty">مفيش مهام دلوقتي</div>')+
-    `<div class="bar" style="margin-top:14px"><button class="btn pri" data-go="add">+ فاتورة جديدة</button><button class="btn" data-go="open">تحت البيع</button><button class="btn" data-go="search">بحث</button></div>`;
+    `<div class="bar" style="margin-top:14px"><button class="btn pri" data-go="snap">صوّر فاتورة</button><button class="btn pri" data-go="add">+ فاتورة جديدة</button><button class="btn" data-go="open">تحت البيع</button><button class="btn" data-go="search">بحث</button></div>`;
 }
 async function home(){
   if(!isAdmin())return teamHome();
