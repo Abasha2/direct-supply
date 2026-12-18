@@ -86,6 +86,9 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pri);outline-off
 .pimg .ld{height:110px;display:grid;place-items:center;font-size:12px;color:var(--mut)}
 .pimg.on{border-color:var(--pri,#0d5c63);box-shadow:0 0 0 2px var(--pri,#0d5c63)}
 .pimg.on small::before{content:"مختارة · ";font-weight:700}
+.pimg .pz{font-size:13px;color:var(--pri,#0d5c63);text-decoration:underline;padding:4px 0}
+.pzd{border:0;border-radius:12px;padding:8px;max-width:96vw;max-height:94vh}.pzd::backdrop{background:rgba(0,0,0,.75)}
+.pzd img{display:block;max-width:92vw;max-height:80vh;object-fit:contain;margin:auto}
 .sum{background:var(--pri2);color:var(--pri);border-radius:10px;padding:8px 12px;font-weight:700;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
 .sugl{position:absolute;z-index:40;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);max-height:280px;overflow:auto;width:100%;top:100%;margin-top:2px}
 .sugl div{padding:8px 10px;cursor:pointer;border-bottom:1px solid #f0f2f3;font-size:15px;color:var(--ink)}.sugl div:hover,.sugl div.on{background:var(--pri2)}
@@ -521,12 +524,12 @@ async function vAdd(){
     const box=F('poolL');box.innerHTML='<div class="mut" style="grid-column:1/-1">بيحمّل صورك...</div>';
     let l;try{l=await call('api_pool_list')}catch(e){box.innerHTML='';return toast(e.message,'bad')}
     if(!l.length){box.innerHTML='<div class="mut" style="grid-column:1/-1">مفيش صور مرفوعة باسمك في آخر ساعتين</div>';return}
-    box.innerHTML=l.map(p=>`<button type="button" class="pimg${S.imgIds.includes(p.id)?' on':''}" data-id="${esc(p.id)}"><span class="ld">بتحمّل...</span><small>${esc(p.at)}${isAdmin()?' · '+esc(p.by):''}</small></button>`).join('');
+    box.innerHTML=l.map(p=>`<button type="button" class="pimg${S.imgIds.includes(p.id)?' on':''}" data-id="${esc(p.id)}"><span class="ld">بتحمّل...</span><small>${esc(p.at)}${isAdmin()?' · '+esc(p.by):''}</small><span class="pz" data-z="1">كبّر الصورة</span></button>`).join('');
     l.forEach(async p=>{const el=box.querySelector(`[data-id="${p.id}"] .ld`);if(!el)return;
       try{const x=await bridge('get',{id:p.id});el.outerHTML=x.img?`<img src="${x.img}" alt="">`:'<span class="badc">مش موجودة</span>'}catch(e){el.textContent=e.message}});
   };
   F('pool').onclick=poolShow;
-  F('poolL').onclick=e=>{const b=e.target.closest('.pimg');if(!b)return;const id=b.dataset.id,i=S.imgIds.indexOf(id);
+  F('poolL').onclick=e=>{const b=e.target.closest('.pimg');if(!b)return;if(e.target.closest('[data-z]')){const im=b.querySelector('img');if(!im)return toast('الصورة لسه بتحمّل','bad');const d=document.createElement('dialog');d.className='pzd';d.innerHTML=`<img src="${im.src}" alt=""><div class="bar" style="justify-content:center;margin:8px 0 0"><button class="btn pri" type="button">${b.classList.contains('on')?'شيل الاختيار':'اختار الصورة دي'}</button><button class="btn" type="button">رجوع</button></div>`;document.body.appendChild(d);const [ch,bk]=d.querySelectorAll('button');ch.onclick=()=>{d.close();b.click()};bk.onclick=()=>d.close();d.onclick=ev=>{if(ev.target===d)d.close()};d.onclose=()=>d.remove();d.showModal();return}const id=b.dataset.id,i=S.imgIds.indexOf(id);
     if(i>=0)S.imgIds.splice(i,1);else{if(S.imgIds.length>=10)return toast('لحد 10 صور للفاتورة','bad');S.imgIds.push(id)}
     b.classList.toggle('on',i<0);sync();phDraw()};
   const linkPhotos=async(saved)=>{
