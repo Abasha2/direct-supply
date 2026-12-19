@@ -151,7 +151,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const VER='2026-12-19c';
+const VER='2026-12-19d';
 /* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
 const digits=s=>String(s??'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 /* only our own JPEG data URLs from the photo bridge go into <img src> */
@@ -870,7 +870,7 @@ async function vMizan(){
   const cl=D.claims||[];
   const coCard=c=>`<div class="card"><div class="item" style="margin:0 0 6px">${esc(lb(c.company))}</div><div class="kvs">
     ${kv('آخر مطالبة',esc(c.period||'-'))}${kv('قيمتها',money(c.claim))}${kv('اتدفع',money(c.paid)+' · '+esc(c.paid_on||''))}
-    ${kv('مفتوح من',esc(c.open_since||'-'))}${kv('المسحوبات '+(c.est?EST:''),money(c.open_est))}${kv('المتوقع دفعه '+(c.est?EST:''),money(c.payable_est))}${kv('ميعاده',esc(c.due||'-'))}</div>
+    ${kv('مفتوح من',esc(c.open_since||'-'))}${c.open_eplus!=null?kv('مشتريات Eplus من ساعتها',money(c.open_eplus)+' · '+num(c.open_n)+' فاتورة لحد '+esc(c.open_to||'')):''}${kv('المسحوبات '+(c.est?EST:''),money(c.open_est))}${kv('المتوقع دفعه '+(c.est?EST:''),money(c.payable_est))}${kv('ميعاده',esc(c.due||'-'))}</div>
     ${c.basis?`<div class="mut" style="font-size:12px;margin-top:6px">${esc(c.basis)}</div>`:''}</div>`;
   const O=D.offices||{},bt=O.by_type||{};
   const offCard=`<div class="card"><div class="item" style="margin:0 0 6px">مكاتب تحت التصريف <small class="mut">(مباشر من البرنامج · ${esc(O.at||'')})</small></div><div class="kvs">
