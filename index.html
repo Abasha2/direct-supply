@@ -151,7 +151,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const VER='2026-12-19d';
+const VER='2026-12-19b';
 /* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
 const digits=s=>String(s??'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 /* only our own JPEG data URLs from the photo bridge go into <img src> */
@@ -276,7 +276,7 @@ async function changePw(){const o=await ask('غيّر كلمة السر',[{k:'a'
 const NAV=[
   ['home','الرئيسية'],['add','فاتورة جديدة'],['open','تحت البيع'],['bank','سداد تحويل'],['cash','سداد كاش'],
   ['sug','مقترح للسداد','sug'],['search','بحث'],['offices','المكاتب'],['nocode','أكواد ناقصة','nocode'],
-  ['-'],['balances','أرصدة الأصناف','admin'],['stock','رصيد Eplus','admin'],['rets','المرتجعات','admin'],['mizan','الميزان','admin'],['log','السجل','admin'],['users','المستخدمين','admin'],['me','حسابي']];
+  ['-'],['balances','أرصدة الأصناف','admin'],['stock','رصيد Eplus','admin'],['rets','المرتجعات','admin'],['log','السجل','admin'],['users','المستخدمين','admin'],['me','حسابي']];
 const allowed=t=>!t[2]||(t[2]==='admin'?isAdmin():t[2]==='sug'?!!S.meta.sug:t[2]==='nocode'?S.meta.nocode>0:true);
 function nav(){
   $('side').innerHTML=navMain().filter(t=>t[0]==='-'?true:allowed(t)).filter((t,i,a)=>t[0]!=='-'||isAdmin()||false).map(t=>t[0]==='-'?'<hr>':`<button data-t="${t[0]}"${t[0]===S.tab?' class="on"':''}>${t[1]}${t[0]==='nocode'?`<span class="cnt">${num(S.meta.nocode)}</span>`:''}</button>`).join('');
@@ -295,7 +295,7 @@ function go(t){
   if(!NAV.some(n=>n[0]===t&&allowed(n)))t='home';
   S.tab=t;S.sel={};nav();window.scrollTo(0,0);const my=++goSeq;
   const v=$('view');v.onclick=null;v.innerHTML='<div class="ld">بيحمّل...</div>';
-  ({home,add:vAdd,open:vOpen,bank:()=>vDue(BANK),cash:()=>vDue(CASH),sug:vSug,search:vSearch,offices:vOffices,nocode:vNocode,balances:vBal,stock:vStock,rets:vRets,mizan:vMizan,log:vLog,users:vUsers,me:vMe})[t]()
+  ({home,add:vAdd,open:vOpen,bank:()=>vDue(BANK),cash:()=>vDue(CASH),sug:vSug,search:vSearch,offices:vOffices,nocode:vNocode,balances:vBal,stock:vStock,rets:vRets,log:vLog,users:vUsers,me:vMe})[t]()
     .catch(e=>{if(e.stale||my!==goSeq)return;v.innerHTML='<div class="banner bad">'+esc(e.message)+'</div>'});
   verCheck();
 }
@@ -843,58 +843,6 @@ async function vRets(){
       else return;vRets()}catch(err){}};
 }
 
-/* ---------- الميزان (admin only; the server refuses everyone else) ---------- */
-async function vMizan(){
-  const D=await call('api_mizan');
-  const C=D.config||{},L=C.labels||{},M=(C.margin||{}).value||0,CD=C.cash_disc||{},K=C.keys||{};
-  const lb=k=>L[k]||k, EST='<small class="chip" style="font-size:11px">EST</small>';
-  const n0=v=>Number(v||0);
-  const AR=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
-  const nowM=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'}).slice(0,7);
-  const comps=K.comps||[];
-  const rows=(D.months||[]).map(m=>{const e=m.exp||{},i=m.inc||{};
-    const sales=n0(i.Sales)+n0(i.Visa),gross=sales*M,cash=comps.reduce((s,k)=>s+n0(e[k])*n0(CD[k]),0);
-    const sal=n0(e[K.sal]),ph=n0(e[K.exp]),net=gross+cash-sal-ph,tk=n0(e[K.take]);
-    return {m:m.month,name:AR[+m.month.slice(5,7)-1]+' '+m.month.slice(0,4),open:m.month===nowM,sales,gross,cash,sal,ph,net,tk,co:net-tk,ab:n0(e[K.own]),bank:m.bank,at:m.at,via:m.via}});
-  const tot=k=>rows.reduce((s,r)=>s+r[k],0);
-  const T={sales:tot('sales'),gross:tot('gross'),cash:tot('cash'),sal:tot('sal'),ph:tot('ph'),net:tot('net'),tk:tot('tk'),co:tot('co'),ab:tot('ab')};
-  const pct=(a,b)=>b?num(100*a/b)+'%':'-';
-  const syncAt=s=>{const x=(D.sync||[]).find(y=>y.source===s);return x?esc(x.at)+(x.info?' · '+esc(x.info):''):'لسه'};
-  const kv=(k,v,c)=>`<span class="kv${c?' '+c:''}"><small>${k}</small><b>${v}</b></span>`;
-  const sumCard=(t,x,sub)=>`<div class="card"><div class="item" style="margin:0 0 6px">${t}</div>${sub?`<div class="mut" style="font-size:13px;margin-bottom:6px">${sub}</div>`:''}<div class="kvs">
-    ${kv('المبيعات',money(x.sales))}${kv('الربح '+num(100*M)+'%',money(x.gross))}${kv('خصم السداد '+EST,money(x.cash))}${kv(esc(lb(K.sal)),money(x.sal))}${kv(esc(lb(K.exp)),money(x.ph))}
-    ${kv('الصافي',money(x.net),x.net<0?'badc':'okc')}${kv(esc(lb(K.take)),money(x.tk)+' · '+pct(x.tk,x.net))}${kv(esc(lb('company')),money(x.co)+' · '+pct(x.co,x.net))}${kv(esc(lb(K.own)),money(x.ab))}</div>
-    <div class="mut" style="font-size:12px;margin-top:6px">${esc(lb(K.own))}: ${esc(L.own_note||'')}</div></div>`;
-  const cur=rows.find(r=>r.open);
-  /* specific: per company + offices */
-  const cl=D.claims||[];
-  const coCard=c=>`<div class="card"><div class="item" style="margin:0 0 6px">${esc(lb(c.company))}</div><div class="kvs">
-    ${kv('آخر مطالبة',esc(c.period||'-'))}${kv('قيمتها',money(c.claim))}${kv('اتدفع',money(c.paid)+' · '+esc(c.paid_on||''))}
-    ${kv('مفتوح من',esc(c.open_since||'-'))}${c.open_eplus!=null?kv('مشتريات Eplus من ساعتها',money(c.open_eplus)+' · '+num(c.open_n)+' فاتورة لحد '+esc(c.open_to||'')):''}${kv('المسحوبات '+(c.est?EST:''),money(c.open_est))}${kv('المتوقع دفعه '+(c.est?EST:''),money(c.payable_est))}${kv('ميعاده',esc(c.due||'-'))}</div>
-    ${c.basis?`<div class="mut" style="font-size:12px;margin-top:6px">${esc(c.basis)}</div>`:''}</div>`;
-  const O=D.offices||{},bt=O.by_type||{};
-  const offCard=`<div class="card"><div class="item" style="margin:0 0 6px">مكاتب تحت التصريف <small class="mut">(مباشر من البرنامج · ${esc(O.at||'')})</small></div><div class="kvs">
-    ${kv('الدين كله',money(O.total))}${kv('منه مستحق',money(O.due))}${Object.entries(bt).map(([k,v])=>kv(esc(k),money(v))).join('')}</div>
-    <details><summary style="cursor:pointer;margin-top:8px">حسب المكتب (${num((O.by_office||[]).length)})</summary><div class="tbl"><table><thead><tr><th>المكتب</th><th>الفواتير</th><th>الدين</th><th>منه مستحق</th></tr></thead><tbody>
-    ${(O.by_office||[]).map(o=>`<tr><td>${esc(o.office)}</td><td class="num">${num(o.n)}</td><td class="num">${money(o.total)}</td><td class="num">${money(o.due)}</td></tr>`).join('')}</tbody></table></div></details></div>`;
-  const debt=cl.reduce((s,c)=>s+n0(c.payable_est),0)+n0(O.total);
-  const pu=D.purchases||[];
-  $('view').innerHTML=`<h2>الميزان</h2>
-    <div class="banner info" style="font-size:13px;display:block"><b>آخر تحديث</b><br>الشيتات الشهرية: ${syncAt('sheets')}<br>المطالبات: ${syncAt('claims')}<br>مشتريات Eplus: ${syncAt('purchases')}<br>المكاتب: مباشر (${esc(O.at||'')})</div>
-    <h3>الميزان العام</h3>
-    ${sumCard('من أول السنة لحد النهارده',T,'الربح = المبيعات × '+num(100*M)+'% (متوسط Eplus) + خصم السداد للشركات '+EST+' − المرتبات − مصاريف الصيدلية')}
-    ${cur?sumCard('الشهر ده: '+cur.name+' (لسه مفتوح)',cur,cur.sal?'':'المرتبات لسه متدفعتش الشهر ده'):''}
-    <div class="tbl"><table><thead><tr><th>الشهر</th><th>المبيعات</th><th>الربح</th><th>خصم السداد ${EST}</th><th>المرتبات</th><th>المصاريف</th><th>الصافي</th><th>${esc(lb(K.take))}</th><th>${esc(lb('company'))}</th><th>${esc(lb(K.own))}</th><th>البنك آخر الشهر</th><th>اتحدث</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr${r.open?' style="background:#fff7d6"':''}><td>${esc(r.name)}${r.open?' <small class="mut">(لسه)</small>':''}</td><td class="num">${money(r.sales)}</td><td class="num">${money(r.gross)}</td><td class="num">${money(r.cash)}</td><td class="num">${money(r.sal)}</td><td class="num">${money(r.ph)}</td>
-      <td class="num"><b>${money(r.net)}</b></td><td class="num">${money(r.tk)}<br><small class="mut">${pct(r.tk,r.net)}</small></td><td class="num">${money(r.co)}</td><td class="num">${money(r.ab)}</td><td class="num">${r.bank==null?'-':money(r.bank)}</td><td class="num"><small class="mut">${esc(r.at||'')}</small></td></tr>`).join('')}
-    <tr style="font-weight:700"><td>الإجمالي</td><td class="num">${money(T.sales)}</td><td class="num">${money(T.gross)}</td><td class="num">${money(T.cash)}</td><td class="num">${money(T.sal)}</td><td class="num">${money(T.ph)}</td><td class="num">${money(T.net)}</td><td class="num">${money(T.tk)}<br><small>${pct(T.tk,T.net)}</small></td><td class="num">${money(T.co)}</td><td class="num">${money(T.ab)}</td><td></td><td></td></tr></tbody></table></div>
-    <div class="mut" style="font-size:12px">${esc((C.margin||{}).basis||'')} · ${esc(CD.basis||'')}</div>
-    <h3>الميزان المخصص</h3>
-    <div class="card"><div class="kvs">${kv('المتوقع للشركات '+EST,money(cl.reduce((s,c)=>s+n0(c.payable_est),0)))}${kv('المكاتب (مباشر)',money(O.total))}${kv('الديون كلها',money(debt))}</div></div>
-    ${cl.map(coCard).join('')}${offCard}
-    ${pu.length?`<div class="card"><div class="item" style="margin:0 0 6px">مشتريات Eplus (من التصدير)</div>${pu.map(p=>`<div>${esc(lb((C.vendors||{})[p.vendor]||p.vendor))}: ${money(p.net)} · ${num(p.n)} فاتورة · ${esc(p.from)} ← ${esc(p.to)}</div>`).join('')}</div>`:''}
-    ${(D.notes||[]).length?`<h3>أسئلة مفتوحة</h3>${D.notes.map(n=>`<div class="card"><div class="item" style="margin:0 0 4px">${esc(n.topic)}</div><div>${esc(n.body)}</div><div class="mut" style="font-size:12px">${esc(n.at)}</div></div>`).join('')}`:''}`;
-}
 /* ---------- السجل (admin) ---------- */
 /* field names in the log, in plain Arabic; null = not shown */
 const LOGF={id:null,office:'المكتب',type:'النوع',invoice_no:'رقم الفاتورة',invoice_date:'تاريخ الفاتورة',item:'الصنف',item_code:'كود الصنف',price:'سعر البيع',qty:'الكمية',
