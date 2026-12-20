@@ -787,6 +787,8 @@ async function vNocode(){
     (l.map((x,i)=>`<div class="card"><div class="ctop">${esc(x.office)} · ${num(x.n)} سطر</div><div class="item">${esc(x.item)}</div>
       <div class="bar" style="margin:6px 0 0"><input data-ci="${i}" inputmode="numeric" placeholder="كود الصنف" style="max-width:200px"><button class="btn pri" data-cs="${i}">احفظ الكود</button></div></div>`).join('')||'<div class="empty">كل الأصناف ليها كود</div>');
   $('view').onclick=async e=>{const i=e.target.dataset.cs;if(i===undefined)return;const x=l[+i],c=$('view').querySelector(`[data-ci="${i}"]`).value;
+    if(/^\d{1,8}$/.test(digits(c))){try{const w=await call('api_item_check',{p_code:digits(c),p_name:x.item,p_office:x.office});
+      if(w&&w.length&&!await ask('تنبيه على الصنف',[],'كمّل',{html:w.map(y=>`<div class="banner warn" style="margin:0">${esc(y)}</div>`).join('')+'<div>متأكد إن الكود صح؟</div>'}))return}catch(err){}}
     try{const r=await act('api_set_code',{p_office:x.office,p_item:x.item,p_code:digits(c)});toast('اتكتب الكود على '+r.n+' سطر · '+r.name,'ok');(r.warns||[]).forEach(w=>toast(w,'bad'));await loadMeta();go(S.meta.nocode>0?'nocode':'home')}catch(err){}};
 }
 
@@ -811,6 +813,8 @@ async function balDlg(g){
   const f=[];if(g.names.length>1)f.push({k:'only',label:'تعديل اسم واحد بس',type:'select',opts:['كل الأسامي',...g.names],value:'كل الأسامي'});
   f.push({k:'code',label:'كود الصنف',value:g.code||''},{k:'name',label:'اسم الصنف',value:g.epName||g.name});
   const o=await ask(g.name,f,'احفظ التعديل',{html});if(!o)return;
+  if(/^\d{1,8}$/.test(digits(o.code))){try{const w=await call('api_item_check',{p_code:digits(o.code),p_name:o.name,p_office:''});
+    if(w&&w.length&&!await ask('تنبيه على الصنف',[],'كمّل',{html:w.map(y=>`<div class="banner warn" style="margin:0">${esc(y)}</div>`).join('')+'<div>متأكد إن الكود صح؟</div>'}))return}catch(e){}}
   try{const n=await act('api_item_edit',{p_key:g.key,p_only:o.only&&o.only!=='كل الأسامي'?o.only:null,p_code:o.code,p_name:o.name});toast('اتعدل '+n+' سطر','ok');await loadMeta();vBal()}catch(e){}
 }
 
