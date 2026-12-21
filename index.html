@@ -151,7 +151,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const VER='2026-12-19b';
+const VER='2026-12-21a';
 /* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
 const digits=s=>String(s??'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 /* only our own JPEG data URLs from the photo bridge go into <img src> */
@@ -276,7 +276,7 @@ async function changePw(){const o=await ask('غيّر كلمة السر',[{k:'a'
 const NAV=[
   ['home','الرئيسية'],['add','فاتورة جديدة'],['open','تحت البيع'],['bank','سداد تحويل'],['cash','سداد كاش'],
   ['sug','مقترح للسداد','sug'],['search','بحث'],['offices','المكاتب'],['nocode','أكواد ناقصة','nocode'],
-  ['-'],['balances','أرصدة الأصناف','admin'],['stock','رصيد Eplus','admin'],['rets','المرتجعات','admin'],['log','السجل','admin'],['users','المستخدمين','admin'],['me','حسابي']];
+  ['-'],['paid','المسدد','admin'],['balances','أرصدة الأصناف','admin'],['stock','رصيد Eplus','admin'],['rets','المرتجعات','admin'],['log','السجل','admin'],['users','المستخدمين','admin'],['me','حسابي']];
 const allowed=t=>!t[2]||(t[2]==='admin'?isAdmin():t[2]==='sug'?!!S.meta.sug:t[2]==='nocode'?S.meta.nocode>0:true);
 function nav(){
   $('side').innerHTML=navMain().filter(t=>t[0]==='-'?true:allowed(t)).filter((t,i,a)=>t[0]!=='-'||isAdmin()||false).map(t=>t[0]==='-'?'<hr>':`<button data-t="${t[0]}"${t[0]===S.tab?' class="on"':''}>${t[1]}${t[0]==='nocode'?`<span class="cnt">${num(S.meta.nocode)}</span>`:''}</button>`).join('');
@@ -295,7 +295,7 @@ function go(t){
   if(!NAV.some(n=>n[0]===t&&allowed(n)))t='home';
   S.tab=t;S.sel={};nav();window.scrollTo(0,0);const my=++goSeq;
   const v=$('view');v.onclick=null;v.innerHTML='<div class="ld">بيحمّل...</div>';
-  ({home,add:vAdd,open:vOpen,bank:()=>vDue(BANK),cash:()=>vDue(CASH),sug:vSug,search:vSearch,offices:vOffices,nocode:vNocode,balances:vBal,stock:vStock,rets:vRets,log:vLog,users:vUsers,me:vMe})[t]()
+  ({home,add:vAdd,open:vOpen,bank:()=>vDue(BANK),cash:()=>vDue(CASH),sug:vSug,search:vSearch,paid:vPaid,offices:vOffices,nocode:vNocode,balances:vBal,stock:vStock,rets:vRets,log:vLog,users:vUsers,me:vMe})[t]()
     .catch(e=>{if(e.stale||my!==goSeq)return;v.innerHTML='<div class="banner bad">'+esc(e.message)+'</div>'});
   verCheck();
 }
@@ -759,6 +759,36 @@ async function runSearch(){const q=$('q').value.trim();S.lastQ=q;if(!q){$('ql').
 function drawSearch(){const on=$('qst').querySelector('.on'),s=on?on.dataset.v:'الكل';const l=S.rows.filter(r=>s==='الكل'||r.status===s);
   $('qsum').textContent=l.length+' نتيجة · '+money(l.reduce((a,r)=>a+Number(r.net),0))+(S.rows.length>=300?' (أول 300 بس، حدد البحث أكتر)':'');
   $('ql').innerHTML=l.map(r=>card(r,stActs(r))).join('')||'<div class="empty">مفيش نتايج</div>'}
+
+/* ---------- المسدد (read only): paid lines by the day they were paid ---------- */
+async function vPaid(){
+  const all=await call('api_search',{q:PAID});S.rows=all.filter(r=>r.status===PAID&&r.paid);
+  const t0=todayISO(),y0=new Date(Date.parse(t0+'T12:00:00Z')-864e5).toISOString().slice(0,10);
+  const iso=d=>{const p=String(d||'').split('/');return p.length===3?p[2]+'-'+p[1]+'-'+p[0]:''};
+  $('view').innerHTML=`<h2>المسدد</h2>
+  <div class="bar"><input class="grow" id="pq" placeholder="دوّر: مكتب، مسلسل، صنف، رقم تحويل"></div>
+  <div class="bar">
+    <label class="mut" style="display:flex;gap:4px;align-items:center">اتسددت من<input type="date" id="pf" value="${t0}" style="width:auto"></label>
+    <label class="mut" style="display:flex;gap:4px;align-items:center">لحد<input type="date" id="pt" value="${t0}" style="width:auto"></label>
+    <select id="po">${officeOpts(S.rows,'')}</select>
+    <select id="pm"><option value="">كل الطرق</option><option>${CASH}</option><option>${BANK}</option></select>
+  </div>
+  <div class="bar pick" id="pd"><button data-d="t">النهارده</button><button data-d="y">امبارح</button><button data-d="a">كل التواريخ</button></div>
+  ${all.length>=300?'<div class="banner bad">النتيجة أول 300 سطر بس، ممكن يكون فيه سداد قديم مش ظاهر.</div>':''}
+  <div class="mut" id="psum"></div><div id="pl"></div>`;
+  const draw=()=>{
+    const q=$('pq').value,f=$('pf').value,t=$('pt').value,o=$('po').value,m=$('pm').value;
+    const l=S.rows.filter(r=>(!f||iso(r.paid)>=f)&&(!t||iso(r.paid)<=t)&&(!o||r.office===o)&&(!m||r.method===m)&&(!q||hit([r.office,r.inv,r.item,r.code,r.id,r.pref,r.note].join(' '),q)))
+      .sort((a,b)=>iso(b.paid).localeCompare(iso(a.paid))||a.office.localeCompare(b.office,'ar')||String(a.inv).localeCompare(String(b.inv)));
+    const sum=k=>l.filter(r=>!k||r.method===k).reduce((a,r)=>a+Number(r.net),0),nb=l.filter(r=>r.method===BANK).length,nc=l.filter(r=>r.method===CASH).length;
+    $('psum').innerHTML=`<b>${num(l.length)} سطر · ${money(sum())}</b>`+(nb&&nc?` (${BANK} ${money(sum(BANK))} · ${CASH} ${money(sum(CASH))})`:'');
+    $('pl').innerHTML=l.map(r=>card(r,'')).join('')||'<div class="empty">مفيش سداد في التواريخ دي</div>';
+  };
+  $('pd').onclick=e=>{const b=e.target.closest('[data-d]');if(!b)return;const d=b.dataset.d;
+    $('pf').value=d==='a'?'':d==='y'?y0:t0;$('pt').value=d==='a'?'':d==='y'?y0:t0;draw()};
+  ['pq','pf','pt','po','pm'].forEach(k=>$(k).addEventListener('input',draw));
+  draw();
+}
 
 /* ---------- المكاتب ---------- */
 const ANYT='أي نوع',OTYPES=['تصريف','ادوية','مستلزمات',ANYT];
