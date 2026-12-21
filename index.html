@@ -151,7 +151,9 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const VER='2026-12-21a';
+const VER='2026-12-21b';
+/* a focused number field must not change when the mouse wheel scrolls the page */
+document.addEventListener('wheel',e=>{const a=document.activeElement;if(a&&a.type==='number'&&a===e.target)a.blur()},{passive:true});
 /* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
 const digits=s=>String(s??'').trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 /* only our own JPEG data URLs from the photo bridge go into <img src> */
@@ -493,7 +495,7 @@ async function vAdd(){
     <label>الخصم %<input id="a_disc" type="number" step="any" inputmode="decimal"></label>
     <label class="nit">سعر الشراء<input id="a_buy" type="number" step="any" inputmode="decimal"></label>
     <div class="nit full mut" style="font-size:14px">اكتب الخصم يطلع سعر الشراء، أو اكتب سعر الشراء يطلع الخصم. الكمية دايماً 1.</div>
-    <label class="it">خصم إضافي<span style="display:flex;gap:6px"><input id="a_extra" type="number" step="any" inputmode="decimal" style="flex:1 1 60px"><select id="a_extraT" style="width:auto;flex:0 0 auto;min-width:135px"><option value="c">بالنسبة %</option><option value="p">بالجنيه</option></select></span></label>
+    <label class="it" style="grid-column:span 2">خصم إضافي<span style="display:flex;gap:6px;flex-wrap:wrap"><input id="a_extra" type="number" min="0" step="any" inputmode="decimal" placeholder="مفيش" style="flex:1 1 90px;min-width:90px"><select id="a_extraT" style="width:auto;flex:0 0 auto;min-width:120px"><option value="c">بالنسبة %</option><option value="p">بالجنيه</option></select></span></label>
     <label class="full">ملاحظات<input id="a_note"></label>
     <div class="full"${PHOTO_UPLOAD?"":" hidden"}><b>صور الفاتورة</b> <small class="mut">(مطلوبة، لحد 10، بتترفع على Drive أول ما تختارها)</small>
       <div class="bar" style="margin:6px 0 0"><button class="btn pri" id="a_ph" type="button" style="min-width:200px">صوّر أو اختار صور</button><span id="a_phs" class="mut"></span><button class="btn" id="a_pool" type="button">اختار من صورك اللي رفعتها</button><button class="btn sm red" id="a_phx" type="button" hidden>شيل الصور</button></div>
@@ -528,7 +530,8 @@ async function vAdd(){
     const lock=S.pend.length>0,ofT=(offs.find(x=>x.name===F('office').value)||{}).type;F('office').disabled=lock;F('type').disabled=lock||!!ofT;
     F('lock').textContent=lock?`المكتب مقفول على ${F('office').value} لحد ما تحفظ أصناف الجدول أو تشيلها`:'';
     const p=+F('price').value||0,q=Q();
-    F('cur').innerHTML=p&&q?`<span>${it?'الصنف ده: قبل الخصم':'سعر البيع'} ${money(p*q)}</span><span>${it?'الصافي':'سعر الشراء (الصافي)'} ${money(netOf())}</span>`:'<span>'+(it?'اكتب السعر والكمية يظهر الصافي':'اكتب سعر البيع والخصم أو سعر الشراء')+'</span>';
+    const xa=it?extraAmt():0;
+    F('cur').innerHTML=p&&q?`<span>${it?'الصنف ده: قبل الخصم':'سعر البيع'} ${money(p*q)}</span>${xa?`<span${xa<0?' class="badc"':''}>خصم إضافي ${xa<0?'بالسالب! ':''}${money(xa)}</span>`:''}<span>${it?'الصافي':'سعر الشراء (الصافي)'} ${money(netOf())}</span>`:'<span>'+(it?'اكتب السعر والكمية يظهر الصافي':'اكتب سعر البيع والخصم أو سعر الشراء')+'</span>';
     const all=S.pend.reduce((s,x)=>s+x.net,0)+(curFilled()?netOf():0),n=S.pend.length+(curFilled()?1:0);
     F('tot').innerHTML=`<span>إجمالي كل الأصناف (${n})</span><span>${money(all)}</span>`;F('tot').hidden=!(it&&n>1);
     F('pend').innerHTML=S.pend.length?`<div class="tbl" style="margin-bottom:10px"><table><thead><tr><th>مسلسل Eplus</th><th>الصنف</th><th>الكمية</th><th>الصافي</th><th></th></tr></thead><tbody>${S.pend.map((x,i)=>`<tr><td>${esc(x.inv)}</td><td>${esc(x.item)} <small class="mut">${esc(x.code)}</small></td><td>${num(x.qty)}${+x.bonus?' + '+num(x.bonus):''}</td><td class="num">${money(x.net)}</td><td><button class="btn sm red" data-rm="${i}">شيل</button></td></tr>`).join('')}</tbody></table></div>`:'';
@@ -571,6 +574,7 @@ async function vAdd(){
     if(!(+o.price>0))throw new Error('اكتب سعر البيع');if(!(+o.qty>0))throw new Error('اكتب الكمية');
     if(o.type!=='تصريف'&&F('buy').value!==''&&+F('buy').value>=+o.price)throw new Error('سعر الشراء لازم يكون أقل من سعر البيع');
     if(!(+o.disc>=0&&+o.disc<100))throw new Error('الخصم لازم يكون من 0 لأقل من 100');
+    if(+F('extra').value<0)throw new Error('الخصم الإضافي لازم يكون صفر أو أكتر (مش بالسالب)');
     if(S.pend.some(x=>x.inv===o.inv))throw new Error('المسلسل '+o.inv+' موجود في الجدول قبل كده');
     if(o.type==='تصريف'){const w=await call('api_item_check',{p_code:o.code,p_name:o.item,p_office:o.office});
       if(w&&w.length&&!await ask('تنبيه على الصنف',[],'كمّل',{html:w.map(x=>`<div class="banner warn" style="margin:0">${esc(x)}</div>`).join('')+'<div>متأكد إن الصنف والكود صح؟</div>'}))return false}
