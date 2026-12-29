@@ -90,6 +90,11 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pri);outline-off
 .pimg .pz{font-size:13px;color:var(--pri,#0d5c63);text-decoration:underline;padding:4px 0}
 .pzd{border:0;border-radius:12px;padding:8px;max-width:96vw;max-height:94vh}.pzd::backdrop{background:rgba(0,0,0,.75)}
 .pzd img{display:block;max-width:92vw;max-height:80vh;object-fit:contain;margin:auto}
+.phg{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;align-items:start}
+.phg>div{min-width:0}.phg .btn{margin-top:6px;width:100%}
+.pth{display:block;width:100%;height:190px;padding:0;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden;cursor:zoom-in}
+.pth img{display:block;width:100%;height:100%;object-fit:contain}
+.pzb{overflow:auto;max-width:92vw;max-height:80vh}.pzb img{cursor:zoom-in}.pzb.full img{max-width:none;max-height:none;cursor:zoom-out}
 .sum{background:var(--pri2);color:var(--pri);border-radius:10px;padding:8px 12px;font-weight:700;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
 .sugl{position:absolute;z-index:40;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);max-height:280px;overflow:auto;width:100%;top:100%;margin-top:2px}
 .sugl div{padding:8px 10px;cursor:pointer;border-bottom:1px solid #f0f2f3;font-size:15px;color:var(--ink)}.sugl div:hover,.sugl div.on{background:var(--pri2)}
@@ -151,7 +156,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const VER='2026-12-29a';
+const VER='2026-12-29b';
 /* a focused number field must not change when the mouse wheel scrolls the page */
 document.addEventListener('wheel',e=>{const a=document.activeElement;if(a&&a.type==='number'&&a===e.target)a.blur()},{passive:true});
 /* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
@@ -403,13 +408,11 @@ function viewXfer(r){
 async function viewPhotos(r){
   let l;try{l=await call('api_photos',{p_line:r.id})}catch(e){return toast(e.message,'bad')}
   const d=$('dlg');
-  d.innerHTML=`<div class="dlg"><h3>صور ${esc(r.office)} · مسلسل ${esc(r.inv)}</h3><div id="pv">${l.length?l.map((p,i)=>`<div style="margin-bottom:12px"><div class="mut" style="font-size:13px">${esc(p.at)} · ${esc(p.by||'')}</div><div data-i="${i}" class="ld">بتحمّل...</div>${isAdmin()?`<button class="btn sm red" data-del="${esc(p.id)}">حذف الصورة دي</button>`:''}</div>`).join(''):'<div class="empty">مفيش صور</div>'}</div><button class="btn" id="pvc">قفل</button></div>`;
+  d.innerHTML=`<div class="dlg"><h3>صور ${esc(r.office)} · مسلسل ${esc(r.inv)}</h3><div id="pv">${l.length?imgBox(l,'v',p=>isAdmin()?`<button class="btn sm red" data-del="${esc(p.id)}">حذف الصورة دي</button>`:''):'<div class="empty">مفيش صور</div>'}</div><button class="btn" id="pvc">قفل</button></div>`;
   d.onclose=null;d.showModal();$('pvc').onclick=()=>d.close();
   $('pv').onclick=async e=>{const id=e.target.dataset.del;if(!id)return;d.close();if(!await sure('تشيل الصورة دي من الفاتورة؟ الملف بيفضل على Drive.','شيلها',true))return;
     try{await act('api_photo_del',{p_line:r.id,p_file:id},'الصورة اتشالت');refresh()}catch(err){}};
-  l.forEach(async(p,i)=>{const box=d.querySelector(`[data-i="${i}"]`);
-    try{const x=await bridge('get',{id:p.id});box.outerHTML=jpg(x.img)?`<img src="${esc(jpg(x.img))}" alt="صورة الفاتورة" style="width:100%;border-radius:10px;border:1px solid var(--line)">`:'<div class="badc">الصورة مش موجودة على Drive</div>'}
-    catch(e){box.outerHTML='<div class="badc">'+esc(e.message)+'</div>'}});
+  imgLoad(d,l,'v');
 }
 function groups(rows,fn,noSum){const by={};rows.forEach(r=>(by[r.office]=by[r.office]||[]).push(r));
   return Object.entries(by).map(([o,l])=>`<div class="grp"><span>${esc(o)} (${l.length})</span><span>${noSum?"":money(l.reduce((s,r)=>s+Number(r.net),0))}</span></div>`+l.map(fn).join('')).join('')||'<div class="empty">مفيش فواتير هنا</div>'}
@@ -958,9 +961,18 @@ async function vLog(){
 }
 /* log row -> the invoice line(s) it touched */
 const logLines=r=>/^L\d+$/.test(r.row||'')?[r.row]:[];
-const imgBox=(ps,pre)=>ps.map((p,k)=>`<div style="margin-bottom:10px"><div class="mut" style="font-size:13px">${esc(p.at)} · ${esc(p.by||'')}</div><div data-im="${pre}-${k}" class="ld">بتحمّل...</div></div>`).join('');
+/* photos: small ones side by side, a click opens the big one */
+const imgBox=(ps,pre,more)=>'<div class="phg">'+ps.map((p,k)=>`<div><div class="mut" style="font-size:12px">${esc(p.at)} · ${esc(p.by||'')}</div><div data-im="${pre}-${k}" class="ld">بتحمّل...</div>${more?more(p):''}</div>`).join('')+'</div>';
+document.addEventListener('click',e=>{const t=e.target.closest('.pth');if(!t)return;const g=[...t.closest('.phg').querySelectorAll('.pth')];imgZoom(g.map(x=>x.querySelector('img').src),g.indexOf(t))});
+function imgZoom(src,i){
+  const d=document.createElement('dialog');d.className='pzd';
+  d.innerHTML=`<div class="pzb"><img alt="صورة"></div><div class="bar" style="justify-content:center;margin:8px 0 0">${src.length>1?'<button class="btn" type="button" data-n="-1">السابقة</button><span class="mut" data-c></span><button class="btn" type="button" data-n="1">التالية</button>':''}<button class="btn pri" type="button" data-x>رجوع</button></div>`;
+  const b=d.querySelector('.pzb'),show=()=>{b.classList.remove('full');b.firstChild.src=src[i];if(src.length>1)d.querySelector('[data-c]').textContent=(i+1)+' من '+src.length};
+  d.onclick=e=>{const n=e.target.dataset.n;if(n){i=(i+Number(n)+src.length)%src.length;show()}else if(e.target===b.firstChild)b.classList.toggle('full');else if(e.target===d||e.target.hasAttribute('data-x'))d.close()};
+  d.onclose=()=>d.remove();document.body.appendChild(d);show();d.showModal();
+}
 function imgLoad(root,ps,pre){ps.forEach(async(p,k)=>{const b=root.querySelector(`[data-im="${pre}-${k}"]`);if(!b)return;
-  try{const y=p.line?await call('api_transfer_photo',{p_line:p.line},true)||{}:await bridge('get',{id:p.id});b.outerHTML=jpg(y.img)?`<img src="${esc(jpg(y.img))}" alt="صورة" style="width:100%;border-radius:10px;border:1px solid var(--line)">`:'<div class="badc">الصورة مش موجودة'+(p.line?'':' على Drive')+'</div>'}
+  try{const y=p.line?await call('api_transfer_photo',{p_line:p.line},true)||{}:await bridge('get',{id:p.id});b.outerHTML=jpg(y.img)?`<button type="button" class="pth" title="دوس للتكبير"><img src="${esc(jpg(y.img))}" alt="صورة"></button>`:'<div class="badc">الصورة مش موجودة'+(p.line?'':' على Drive')+'</div>'}
   catch(e){b.outerHTML='<div class="badc">'+esc(e.message)+'</div>'}})}
 async function logOpen(l,e){
   const r=e.r,from=Math.min(...e.ix);let lines;
