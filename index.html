@@ -17,7 +17,6 @@ button,select,input,textarea{font:inherit;color:inherit}
 .topbar{position:sticky;top:0;z-index:30;background:var(--pri);color:#fff;display:flex;align-items:center;gap:10px;padding:8px 14px;min-height:56px}
 .topbar b{font-size:19px}.topbar .who{opacity:.9;font-size:14px;margin-inline-start:auto}
 .topbar button{background:rgba(255,255,255,.14);border:0;color:#fff;border-radius:10px;padding:6px 12px;min-height:40px;cursor:pointer}
-.testbar{background:#fff4e5;color:var(--warn);font-size:13px;padding:4px 14px;border-bottom:1px solid #f1d6bb}
 .shell{display:flex;max-width:1400px;margin:0 auto}
 .side{width:220px;flex:none;padding:14px 10px;position:sticky;top:56px;align-self:flex-start;max-height:calc(100vh - 56px);overflow:auto}
 .side button{display:flex;width:100%;align-items:center;gap:8px;border:0;background:none;padding:9px 12px;border-radius:10px;cursor:pointer;text-align:start;color:var(--ink);font-size:15px}
@@ -129,7 +128,6 @@ dialog::backdrop{background:rgba(10,20,25,.45)}
 </head>
 <body>
 <div class="topbar"><b>Direct Supply</b><span class="who" id="who"></span><button id="out" hidden>خروج</button></div>
-<div class="testbar">فترة تشغيل تجريبي: سجّل كل حاجة هنا، وكمل في الشيت القديم زي ما انت لحد ما نقول.</div>
 <div id="loginWrap" hidden>
   <form class="login" id="login">
     <h1>تسجيل الدخول</h1>
@@ -157,7 +155,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const VER='2026-12-29d';
+const VER='2026-12-29e';
 /* a focused number field must not change when the mouse wheel scrolls the page */
 document.addEventListener('wheel',e=>{const a=document.activeElement;if(a&&a.type==='number'&&a===e.target)a.blur()},{passive:true});
 /* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
