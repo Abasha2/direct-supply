@@ -94,6 +94,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pri);outline-off
 .phg>div{min-width:0}.phg .btn{margin-top:6px;width:100%}
 .pth{display:block;width:100%;height:190px;padding:0;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden;cursor:zoom-in}
 .pth img{display:block;width:100%;height:100%;object-fit:contain}
+.payph{max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px}.payph .phg{gap:8px}
 .pzb{overflow:auto;max-width:92vw;max-height:80vh}.pzb img{cursor:zoom-in}.pzb.full img{max-width:none;max-height:none;cursor:zoom-out}
 .sum{background:var(--pri2);color:var(--pri);border-radius:10px;padding:8px 12px;font-weight:700;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
 .sugl{position:absolute;z-index:40;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);max-height:280px;overflow:auto;width:100%;top:100%;margin-top:2px}
@@ -156,7 +157,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const VER='2026-12-29b';
+const VER='2026-12-29c';
 /* a focused number field must not change when the mouse wheel scrolls the page */
 document.addEventListener('wheel',e=>{const a=document.activeElement;if(a&&a.type==='number'&&a===e.target)a.blur()},{passive:true});
 /* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
@@ -750,10 +751,26 @@ function selBar(){
 async function payDlg(l){
   const bank=l[0].method===BANK,sum=l.reduce((s,r)=>s+Number(r.net),0);
   const html=`<div class="sum"><span>${l.length} فاتورة · ${esc(payGrp(l[0].office))}</span><span>${money(sum)}</span></div><div class="mut" style="font-size:14px">مسلسل: ${l.map(r=>esc(r.inv)).join('، ')}</div>`;
-  const o=await ask(bank?'سداد بتحويل بنكي':'سداد كاش',bank?[{k:'ref',label:'رقم التحويل أو آخر 6 أرقام من مرجع InstaPay',ph:'أرقام بس'}]:[{k:'dr',label:'مين كان على الدرج؟',type:'pick',opts:S.meta.drawers,value:''}],'اتسددت',{html});
+  /* bank: with one transfer picture on all the lines the number is optional; the invoice photos and the picture are shown to compare */
+  const xp=bank?l.map(r=>r.xpic).filter((p,k,a)=>p&&a.findIndex(y=>y&&y.id===p.id)===k):[],allPic=bank&&l.every(r=>r.xpic);
+  if(xp.length>1)return toast('الفواتير دي عليها '+xp.length+' صور تحويل مختلفة. سدد فواتير كل تحويل لوحدها','bad');
+  const pics=bank?`<div class="mut">صور الفواتير</div><div class="payph" id="payi"><div class="mut">بتحمّل...</div></div>`+(xp.length?`<div class="mut">صورة التحويل${allPic?'':' (مش على كل الفواتير المختارة)'}</div><div id="payx">${imgBox(xp,'px')}</div>`:''):'';
+  const wait=ask(bank?'سداد بتحويل بنكي':'سداد كاش',bank?[{k:'ref',label:allPic?'رقم التحويل (اختياري، الصورة كفاية)':'رقم التحويل أو آخر 6 أرقام من مرجع InstaPay',ph:'أرقام بس'}]:[{k:'dr',label:'مين كان على الدرج؟',type:'pick',opts:S.meta.drawers,value:''}],'اتسددت',{html:html+pics});
+  if(bank){if(xp.length){document.activeElement.blur();$('dlg').querySelector('.dlg').scrollTop=0;imgLoad($('payx'),xp,'px')}payPhotos(l,$('payi'))}
+  const o=await wait;
   if(!o)return;
   try{const x=await act('api_pay',bank?{p_ids:l.map(r=>r.id),p_method:BANK,p_ref:digits(o.ref),p_expected:Math.round(sum)}:{p_ids:l.map(r=>r.id),p_method:CASH,p_drawer:o.dr,p_expected:Math.round(sum)});
     toast('اتسدد '+x.n+' فاتورة بإجمالي '+money(x.total??sum),'ok');S.sel={};refresh()}catch(e){if(/المبلغ اتغير/.test(e.message)){S.sel={};refresh()}}
+}
+
+/* the photos of the chosen invoices, each with its invoice number; a photo shared by two invoices shows once */
+async function payPhotos(l,box){
+  const w=l.filter(r=>Number(r.att)),by={},bad=[];
+  await Promise.all(w.map(async r=>{try{(await call('api_photos',{p_line:r.id},true)||[]).forEach(p=>{(by[p.id]=by[p.id]||{id:p.id,inv:new Set()}).inv.add(r.inv)})}catch(e){bad.push(r.inv)}}));
+  const ps=Object.values(by).map(p=>({id:p.id,at:'مسلسل '+[...p.inv].join('، '),by:''})),no=[...new Set(l.filter(r=>!Number(r.att)).map(r=>r.inv))];
+  if(!box.isConnected)return;
+  box.innerHTML=(ps.length?imgBox(ps,'pi'):'')+(no.length?`<div class="mut" style="font-size:13px">من غير صورة: ${no.map(esc).join('، ')}</div>`:'')+(bad.length?`<div class="badc">صور ماتحملتش: ${bad.map(esc).join('، ')}</div>`:'');
+  imgLoad(box,ps,'pi');
 }
 
 /* ---------- مقترح للسداد ---------- */
@@ -962,7 +979,7 @@ async function vLog(){
 /* log row -> the invoice line(s) it touched */
 const logLines=r=>/^L\d+$/.test(r.row||'')?[r.row]:[];
 /* photos: small ones side by side, a click opens the big one */
-const imgBox=(ps,pre,more)=>'<div class="phg">'+ps.map((p,k)=>`<div><div class="mut" style="font-size:12px">${esc(p.at)} · ${esc(p.by||'')}</div><div data-im="${pre}-${k}" class="ld">بتحمّل...</div>${more?more(p):''}</div>`).join('')+'</div>';
+const imgBox=(ps,pre,more)=>'<div class="phg">'+ps.map((p,k)=>`<div><div class="mut" style="font-size:12px">${esc(p.at)}${p.by?' · '+esc(p.by):''}</div><div data-im="${pre}-${k}" class="ld">بتحمّل...</div>${more?more(p):''}</div>`).join('')+'</div>';
 document.addEventListener('click',e=>{const t=e.target.closest('.pth');if(!t)return;const g=[...t.closest('.phg').querySelectorAll('.pth')];imgZoom(g.map(x=>x.querySelector('img').src),g.indexOf(t))});
 function imgZoom(src,i){
   const d=document.createElement('dialog');d.className='pzd';
