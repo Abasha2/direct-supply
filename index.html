@@ -151,7 +151,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const VER='2026-12-21b';
+const VER='2026-12-29a';
 /* a focused number field must not change when the mouse wheel scrolls the page */
 document.addEventListener('wheel',e=>{const a=document.activeElement;if(a&&a.type==='number'&&a===e.target)a.blur()},{passive:true});
 /* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
@@ -215,6 +215,16 @@ function ask(title,fields,okText,opts){
   });
 }
 const sure=(t,okText,danger)=>ask(t,[],okText||'أيوه',{danger});
+
+/* "تم التحويل" confirm with an optional screenshot -> {ok, file} or null */
+async function sureXfer(txt,okText,must){
+  let file=null;
+  const p=ask(txt,[],okText,{html:`<label>صورة التحويل${must?'':' (اختياري)'}<input type="file" id="xpf" accept="image/*"></label><img id="xpp" alt="" hidden style="max-height:240px;max-width:100%;border-radius:10px;border:1px solid var(--line);justify-self:center">`});
+  const i=$('xpf'),im=$('xpp');let u='';
+  i.onchange=()=>{file=i.files[0]||null;if(u)URL.revokeObjectURL(u);u=file?URL.createObjectURL(file):'';im.hidden=!file;if(file)im.src=u};
+  const o=await p;if(u)URL.revokeObjectURL(u);
+  return o?{file}:null;
+}
 
 /* ---------- login ---------- */
 let idleT;
@@ -330,7 +340,7 @@ function card(r,acts,top){
     ${r.note?`<div class="note">${esc(r.note)}</div>`:''}
     ${r.paid?`<div class="fig okc">اتسددت ${esc(r.paid)}${r.pref?' · '+esc(r.pref):''}</div>`:''}
     ${r.xfer?`<div class="xf">تم التحويل ${esc(r.xfer)}</div>`:''}
-    <div class="cbot"><div class="net"><small>الصافي</small>${money(r.net)}</div><div class="acts">${photoBtns(r)}${acts||''}</div></div>
+    <div class="cbot"><div class="net"><small>الصافي</small>${money(r.net)}</div><div class="acts">${photoBtns(r)}${xpBtns(r)}${acts||''}</div></div>
   </div>`;
 }
 const B=(a,id,txt,cls,dis)=>`<button class="btn sm ${cls||''}" data-a="${a}" data-id="${esc(id)}"${dis?' disabled':''}>${txt}</button>`;
@@ -365,6 +375,30 @@ async function addPhotos(r){
   try{for(const f of fs){const x=await bridge('put',{data:await shrink(f),name:photoName(r.office,[r.inv],r.date)});await call('api_photo_add',{p_lines:[r.id],p_file:x.id});n++}
     toast('اترفع '+n+' صورة','ok')}catch(e){toast((n?'اترفع '+n+' بس. ':'')+e.message,'bad')}
   refresh();
+}
+/* transfer screenshot: kept in the database (not Drive), one picture for every line of the transfer */
+let xBusy=false;
+/* mark=true: read the picture, mark transferred, then save the picture. An unreadable picture marks nothing. */
+async function xferDo(l,file,mark){
+  if(xBusy){toast('استنى، فيه عملية لسه شغالة','bad');return false}
+  if(l.length>40){toast('لحد 40 فاتورة مرة واحدة','bad');return false}
+  xBusy=true;
+  try{
+    const ids=l.map(r=>r.id);let f=null;
+    if(file){toast('بيرفع صورة التحويل...');
+      try{f=await shrink(file)}
+      catch(e){toast((mark?'مااتعلمش تم التحويل. اختار صورة تانية أو كمّل من غير صورة. ':'')+arMsg(e.message),'bad');return false}}
+    if(mark){try{await act('api_mark_transferred',{p_ids:ids},f?'':'اتعلم تم التحويل')}catch(e){return false}}
+    if(f){try{await call('api_transfer_photo_add',{p_lines:ids,p_img:f},true);toast((mark?'اتعلم تم التحويل، و':'')+'الصورة اتربطت بـ '+l.length+' فاتورة','ok')}
+      catch(e){toast((mark?'اتعلم تم التحويل، بس ':'')+'الصورة ما اتربطتش. ضيفها من الكارت. '+e.message,'bad')}}
+    return true;
+  }finally{xBusy=false}
+}
+const xpBtns=r=>!r.xfer?'':(r.xpic?B('xv',r.id,'صورة التحويل'):'')+(isAdmin()?B('xa',r.id,r.xpic?'غيّر صورة التحويل':'أضف صورة التحويل'):'');
+function viewXfer(r){
+  const d=$('dlg');
+  d.innerHTML=`<div class="dlg"><h3>صورة التحويل · ${esc(r.office)} · مسلسل ${esc(r.inv)}</h3>${imgBox([r.xpic],'x')}<button class="btn" id="pvc">قفل</button></div>`;
+  d.onclose=null;d.showModal();$('pvc').onclick=()=>d.close();imgLoad(d,[r.xpic],'x');
 }
 async function viewPhotos(r){
   let l;try{l=await call('api_photos',{p_line:r.id})}catch(e){return toast(e.message,'bad')}
@@ -401,7 +435,9 @@ $('view').addEventListener('click',async e=>{
     else if(a==='edit')return editDlg(r);
     else if(a==='del'){const o=await ask('إلغاء الفاتورة '+r.inv+' · '+r.item,[{k:'reason',label:'السبب (لازم)'}],'الغي الفاتورة',{danger:true});if(!o)return;await act('api_adm_delete',{p_id:id,p_reason:o.reason},'الفاتورة اتلغت')}
     else if(a==='unpay'){const o=await ask('إلغاء سداد '+r.inv+' (ترجع مستحقة)',[{k:'reason',label:'السبب (لازم)'}],'الغي السداد',{danger:true});if(!o)return;await act('api_adm_unpay',{p_id:id,p_reason:o.reason},'السداد اتلغى')}
-    else if(a==='xfer'){if(!await sure('الفلوس اتحولت للفاتورة '+r.inv+' ('+money(r.net)+')؟ مينفعش يترجع فيها.','تم التحويل'))return;await act('api_mark_transferred',{p_ids:[id]},'اتعلم تم التحويل')}
+    else if(a==='xfer'){const o=await sureXfer('الفلوس اتحولت للفاتورة '+r.inv+' ('+money(r.net)+')؟ مينفعش يترجع فيها.','تم التحويل');if(!o||!await xferDo([r],o.file,true))return}
+    else if(a==='xv')return viewXfer(r);
+    else if(a==='xa'){const o=await sureXfer((r.xpic?'غيّر':'أضف')+' صورة التحويل للفاتورة '+r.inv,'احفظ الصورة',true);if(!o)return;if(!o.file)return toast('اختار الصورة الأول','bad');if(!await xferDo([r],o.file,false))return}
     else if(a==='pay1')return payDlg([r]);
     else if(a==='pv')return viewPhotos(r);
     else if(a==='pa')return addPhotos(r);
@@ -702,8 +738,8 @@ function selBar(){
     (bank&&isAdmin()&&notX.length?`<button class="btn ok" id="bx">تم التحويل للمحدد (${notX.length})</button>`:'')+
     `<button class="btn pri" id="bp">سدد المحدد في إذن واحد</button><button class="btn" id="bc">إلغاء الاختيار</button></div>`;
   $('bc').onclick=()=>{S.sel={};document.querySelectorAll('[data-sel]').forEach(c=>c.checked=false);selBar()};
-  if($('bx'))$('bx').onclick=async()=>{if(!await sure('الفلوس اتحولت لـ '+notX.length+' فاتورة بإجمالي '+money(notX.reduce((s,r)=>s+Number(r.net),0))+'؟ مينفعش يترجع فيها.','تم التحويل'))return;
-    try{await act('api_mark_transferred',{p_ids:notX.map(r=>r.id)},'اتعلم تم التحويل');S.sel={};go(S.tab)}catch(e){}};
+  if($('bx'))$('bx').onclick=async()=>{const o=await sureXfer('الفلوس اتحولت لـ '+notX.length+' فاتورة بإجمالي '+money(notX.reduce((s,r)=>s+Number(r.net),0))+'؟ مينفعش يترجع فيها.','تم التحويل');
+    if(o&&await xferDo(notX,o.file,true)){S.sel={};go(S.tab)}};
   $('bp').onclick=()=>{if(grps.length>1)return toast('الإذن الواحد لمكتب واحد بس (أو مارفيل ولانوفا مع بعض)','bad');
     if(ids.length>40)return toast('الإذن الواحد لحد 40 فاتورة','bad');
     if(bank&&notX.length)return toast('فيه '+notX.length+' فاتورة لسه المدير ماعلمش عليها تم التحويل','bad');payDlg(l)};
@@ -924,7 +960,7 @@ async function vLog(){
 const logLines=r=>/^L\d+$/.test(r.row||'')?[r.row]:[];
 const imgBox=(ps,pre)=>ps.map((p,k)=>`<div style="margin-bottom:10px"><div class="mut" style="font-size:13px">${esc(p.at)} · ${esc(p.by||'')}</div><div data-im="${pre}-${k}" class="ld">بتحمّل...</div></div>`).join('');
 function imgLoad(root,ps,pre){ps.forEach(async(p,k)=>{const b=root.querySelector(`[data-im="${pre}-${k}"]`);if(!b)return;
-  try{const y=await bridge('get',{id:p.id});b.outerHTML=jpg(y.img)?`<img src="${esc(jpg(y.img))}" alt="صورة" style="width:100%;border-radius:10px;border:1px solid var(--line)">`:'<div class="badc">الصورة مش موجودة على Drive</div>'}
+  try{const y=p.line?await call('api_transfer_photo',{p_line:p.line},true)||{}:await bridge('get',{id:p.id});b.outerHTML=jpg(y.img)?`<img src="${esc(jpg(y.img))}" alt="صورة" style="width:100%;border-radius:10px;border:1px solid var(--line)">`:'<div class="badc">الصورة مش موجودة'+(p.line?'':' على Drive')+'</div>'}
   catch(e){b.outerHTML='<div class="badc">'+esc(e.message)+'</div>'}})}
 async function logOpen(l,e){
   const r=e.r,from=Math.min(...e.ix);let lines;
@@ -945,7 +981,7 @@ async function logOpen(l,e){
     ${b?`<div class="card" style="display:grid;gap:6px"><div>مجموع الفواتير دي دلوقتي: <b>${money(sum)}</b></div><div>مبلغ الإذن وقت السداد: <b>${money(b.total)}</b></div>
       ${lines.length<b.n?`<div class="badc">ظاهر ${num(lines.length)} فواتير بس من ${num(b.n)}</div>`:''}
       ${Math.round(sum)===Math.round(b.total)?'<div class="okc"><b>متطابقين</b></div>':`<div class="badc"><b>مش متطابقين: الفرق ${money(Math.abs(sum-b.total))}</b></div>`}</div>
-      <div class="mut" style="margin-top:4px">صورة إيصال التحويل</div><div id="rcpt"><div class="mut">بتحمّل...</div></div>`:''}
+      `:''}${b||lines.some(x=>x.xpic)?`<div class="mut" style="margin-top:4px">صورة التحويل</div><div id="rcpt"><div class="mut">بتحمّل...</div></div>`:''}
     <button class="btn" id="loc">قفل</button></div>`;
   d.querySelectorAll('.acts').forEach(a=>a.remove());
   d.onclose=null;d.showModal();$('loc').onclick=()=>d.close();
@@ -953,10 +989,12 @@ async function logOpen(l,e){
   await Promise.all(lines.map(async(x,k)=>{const box=d.querySelector(`[data-ph="${x.id}"]`);
     try{P[x.id]=await call('api_photos',{p_line:x.id},true)}catch(err){box.innerHTML='<div class="badc">'+esc(err.message)+'</div>';P[x.id]=[];return}
     box.innerHTML=P[x.id].length?imgBox(P[x.id],'p'+k):'<div class="mut">مفيش صور للفاتورة دي</div>';imgLoad(box,P[x.id],'p'+k)}));
-  /* receipt = a photo shared by two or more invoices of the batch */
-  if(b&&$('rcpt')){const cnt={};lines.forEach(x=>(P[x.id]||[]).forEach(p=>cnt[p.id]=(cnt[p.id]||0)+1));
+  /* receipt = the transfer screenshot; older batches: a photo shared by two or more invoices */
+  if($('rcpt')){const xp=lines.map(x=>x.xpic).filter((p,k,a)=>p&&a.findIndex(y=>y&&y.id===p.id)===k);
+    if(xp.length){$('rcpt').innerHTML=imgBox(xp,'r');return imgLoad($('rcpt'),xp,'r')}
+    const cnt={};lines.forEach(x=>(P[x.id]||[]).forEach(p=>cnt[p.id]=(cnt[p.id]||0)+1));
     const all=lines.flatMap(x=>P[x.id]||[]),rc=all.filter((p,k)=>cnt[p.id]>1&&all.findIndex(y=>y.id===p.id)===k);
-    $('rcpt').innerHTML=rc.length?imgBox(rc,'r'):'<div class="mut">مفيش صورة إيصال متسجلة للتحويل ده</div>';imgLoad($('rcpt'),rc,'r')}
+    $('rcpt').innerHTML=rc.length?imgBox(rc,'r'):'<div class="mut">مفيش صورة متسجلة للتحويل ده</div>';imgLoad($('rcpt'),rc,'r')}
 }
 
 /* ---------- المستخدمين (admin) ---------- */
