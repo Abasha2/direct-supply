@@ -157,7 +157,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(Number(n||0)).toLocaleString('en-US')+' ج';
 const num=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const VER='2026-12-29c';
+const VER='2026-12-29d';
 /* a focused number field must not change when the mouse wheel scrolls the page */
 document.addEventListener('wheel',e=>{const a=document.activeElement;if(a&&a.type==='number'&&a===e.target)a.blur()},{passive:true});
 /* Arabic-Indic and Persian digits to 0-9, trimmed; nothing else changes (28296-1 stays) */
@@ -955,16 +955,19 @@ const logChg=c=>!c?'':String(c).split(/ · (?=[a-z_]+: )/).map(p=>{const m=p.mat
 /* one payment permission (api_pay on several invoices) = one row */
 const logBatch=r=>/^إذن واحد/.test(r.note||'')?[r.at,r.by,r.action,r.note].join('|'):'';
 const batchInfo=note=>{const m=String(note||'').match(/^إذن واحد: (\d+) فواتير بإجمالي ([\d.]+)(.*)$/);return m?{n:+m[1],total:+m[2],rest:m[3].replace(/^\s*·\s*/,'')}:null};
+/* shown names only, the log itself keeps the full text: every Carlos variant is one name, the database's own accounts are "النظام" */
+const who=b=>/^(carlos|كارلوس)/i.test(b||'')?'كارلوس':/^(postgres|authenticator|supabase_\w+)$/.test(b||'')?'النظام':b||'';
+const isTeam=b=>!!b&&b!=='كارلوس'&&b!=='النظام'&&b!==S.me.name&&!/^test?\d*$/i.test(b);
 async function vLog(){
-  const l=await call('api_log');
+  const l=(await call('api_log')).map(r=>({...r,by:who(r.by)}));
   /* entries: one per log row, or one per payment batch (rows of one batch share time, user, action and note) */
   const E=[],seen={};
   l.forEach((r,i)=>{const k=logBatch(r);if(k&&seen[k]){seen[k].rs.push(r);seen[k].ix.push(i);return}const e={r,rs:[r],ix:[i]};if(k)seen[k]=e;E.push(e)});
   const opt=k=>[...new Set(l.map(r=>r[k]).filter(Boolean))].sort().map(x=>`<option>${esc(x)}</option>`).join('');
-  $('view').innerHTML=`<h2>السجل</h2><div class="bar"><input class="grow" id="lq" placeholder="دوّر على أي حاجة"><select id="lu"><option value="">كل المستخدمين</option>${opt('by')}</select><select id="la"><option value="">كل العمليات</option>${opt('action')}</select><select id="lo"><option value="">كل المكاتب</option>${opt('office')}</select>
+  $('view').innerHTML=`<h2>السجل</h2><div class="bar"><input class="grow" id="lq" placeholder="دوّر على أي حاجة"><select id="lu"><option value="">كل المستخدمين</option><option value="*team">الفريق بس</option>${opt('by')}</select><select id="la"><option value="">كل العمليات</option>${opt('action')}</select><select id="lo"><option value="">كل المكاتب</option>${opt('office')}</select>
   <label class="mut" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="lf" style="width:22px;min-height:22px">التنبيهات والأخطاء بس</label></div><div class="mut" id="lsum"></div><div class="tbl" id="lt"></div>`;
   const draw=()=>{const q=$('lq').value,u=$('lu').value,a=$('la').value,o=$('lo').value,f=$('lf').checked;
-    const x=E.filter(({r,rs})=>(!u||r.by===u)&&(!a||r.action===a)&&(!o||rs.some(z=>z.office===o))&&(!f||r.flag)&&(!q||hit(rs.map(z=>[z.at,z.by,z.action,z.office,z.inv,z.note,logChg(z.chg)].join(' ')).join(' '),q)));
+    const x=E.filter(({r,rs})=>(!u||(u==='*team'?isTeam(r.by):r.by===u))&&(!a||r.action===a)&&(!o||rs.some(z=>z.office===o))&&(!f||r.flag)&&(!q||hit(rs.map(z=>[z.at,z.by,z.action,z.office,z.inv,z.note,logChg(z.chg)].join(' ')).join(' '),q)));
     $('lsum').textContent=x.length+' من '+E.length;
     $('lt').innerHTML=`<table><thead><tr><th>الوقت</th><th>بواسطة</th><th>العملية</th><th>الفاتورة</th><th>المكتب</th><th>التفاصيل</th></tr></thead><tbody>`+
       x.map(e=>{const r=e.r,b=e.rs.length>1&&batchInfo(r.note);
@@ -979,7 +982,7 @@ async function vLog(){
 /* log row -> the invoice line(s) it touched */
 const logLines=r=>/^L\d+$/.test(r.row||'')?[r.row]:[];
 /* photos: small ones side by side, a click opens the big one */
-const imgBox=(ps,pre,more)=>'<div class="phg">'+ps.map((p,k)=>`<div><div class="mut" style="font-size:12px">${esc(p.at)}${p.by?' · '+esc(p.by):''}</div><div data-im="${pre}-${k}" class="ld">بتحمّل...</div>${more?more(p):''}</div>`).join('')+'</div>';
+const imgBox=(ps,pre,more)=>'<div class="phg">'+ps.map((p,k)=>`<div><div class="mut" style="font-size:12px">${esc(p.at)}${p.by?' · '+esc(who(p.by)):''}</div><div data-im="${pre}-${k}" class="ld">بتحمّل...</div>${more?more(p):''}</div>`).join('')+'</div>';
 document.addEventListener('click',e=>{const t=e.target.closest('.pth');if(!t)return;const g=[...t.closest('.phg').querySelectorAll('.pth')];imgZoom(g.map(x=>x.querySelector('img').src),g.indexOf(t))});
 function imgZoom(src,i){
   const d=document.createElement('dialog');d.className='pzd';
